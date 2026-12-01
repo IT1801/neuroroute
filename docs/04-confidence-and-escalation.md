@@ -1,0 +1,234 @@
+# 04 — Confidence and Escalation
+
+Stages 6 and 7. The safety net that makes a cheap-by-default router acceptable.
+
+## Why this matters more than estimator accuracy
+
+The estimator will be wrong. At hackathon data scale it will be wrong often. The design
+response is not to chase a perfect estimator but to make being wrong cheap to recover from:
+
+> Route optimistically, detect failure, escalate.
+
+If the confidence check reliably catches under-routing, then estimator errors cost extra
+latency rather than answer quality — and the whole system's claim (same quality, less cost)
+survives. If the confidence check is weak, every estimator error becomes a bad answer and
+the project fails regardless of how good the router is.
+
+So this is the component to over-invest in.
+
+## The five signals
+
+Confidence is fused from five independent sources. No single one is trustworthy alone.
+
+### Signal 1 — Estimator prior
+
+The estimator's own `difficulty.confidence`. A verdict of "simple, p=0.52" tells us the
+router was guessing, so the answer deserves less trust regardless of how it looks.
+
+Cheap (already computed), available at every tier, weak on its own.
+
+### Signal 2 — Token logprobs
+
+Mean logprob, minimum logprob, and token-level entropy over the generated answer, where
+the provider exposes them.
+
+Available at T1–T3 at no extra cost. Decent at catching a model that was uncertain
+mid-sentence. **Known weakness:** fluent confident nonsense scores well. Never use alone.
+If a provider does not return logprobs, this signal is marked unavailable and the fusion
+reweights rather than assuming a default.
+
+### Signal 3 — Self-reported confidence
+
+Ask the model for a structured confidence field alongside its answer.
+
+Nearly free. **Treat as the weakest signal and weight it lowest.** Self-reported LLM
+confidence is systematically overconfident and poorly calibrated. It is included because it
+occasionally catches explicit self-doubt ("I'm not certain, but…") that logprobs miss — not
+because the number means much.
+
+### Signal 4 — Verifier agreement  *(T3 only)*
+
+A second model, **from a different family**, is shown the question and the draft and asked
+to judge correctness along fixed axes, returning a typed verdict.
+
+The strongest signal we have, and the most expensive — a full extra model call. Restricted
+to T3 for that reason.
+
+The different-family requirement is not a detail. Same-family verification produces
+agreement rates near 1.0 regardless of correctness, because the verifier shares the
+generator's blind spots. Cross-family disagreement is the actual information.
+
+> If Jev access exists, the verifier is a natural second use for it: typed judgment with
+> calibrated probability is exactly the shape of a verification result, and at $0.042/M
+> input with free output it is drastically cheaper than a large-model verification call.
+> Worth benchmarking against a conventional verifier — a cheap calibrated verifier would
+> let us afford verification at T2 as well, which would be a meaningful result.
+
+### Signal 5 — Tool grounding
+
+Mechanical checks on how the answer relates to its tool results:
+
+- Did all prefetched tools succeed?
+- Does the answer's content actually reflect the tool output (numbers present, entities
+  overlapping)?
+- Did the model contradict a tool result? (A calculator says 36 and the answer says 38 —
+  that is a hard fail, not a soft signal.)
+
+Nearly free, and unusually reliable because it compares against a verifiable value rather
+than a model's opinion. A direct contradiction of a tool result **forces** escalation
+regardless of the fused score.
+
+### Signal 6 — Self-consistency  *(T3, high risk only)*
+
+Sample the generator k=3 times at temperature > 0 and measure agreement.
+
+Costs k× the generation. Gated on `risk ∈ {high, critical}` *and* remaining budget. Strong
+signal for factual questions, much weaker for open-ended generation where legitimate
+variation is expected — so it is weighted by `domain`.
+
+## Signal availability by tier
+
+| Signal | T0 | T1 | T2 | T3 | Extra cost |
+|---|---|---|---|---|---|
+| 1 Estimator prior | — | ✓ | ✓ | ✓ | none |
+| 2 Logprobs | — | ✓ | ✓ | ✓ | none |
+| 3 Self-report | — | ✓ | ✓ | ✓ | ~free |
+| 4 Verifier | — | — | — | ✓ | 1 model call |
+| 5 Tool grounding | — | — | ✓ | ✓ | ~free |
+| 6 Self-consistency | — | — | — | risk≥high | k× generation |
+
+T0 has no confidence check — a cache hit needs none, and a template match is gated on the
+classifier's own high threshold instead. This is the one place in the system without a
+safety net, which is why the T0 entry bar is strict.
+
+## Fusion
+
+```python
+class ConfidenceReport(BaseModel):
+    score:      float                      # 0..1 fused
+    signals:    dict[SignalName, SignalValue]   # each with .value and .available
+    threshold:  float                      # the bar this request had to clear
+    passed:     bool
+    hard_fails: list[str]                  # forced escalation reasons
+    reason:     str                        # human-readable, goes in the trace
+```
+
+**Ship a hand-weighted linear fusion first.** Weights in
+`config/thresholds.yaml`, renormalized over available signals so an unavailable logprob
+doesn't silently count as zero:
+
+```yaml
+fusion_weights:
+  estimator_prior:  0.15
+  logprobs:         0.25
+  self_report:      0.05     # deliberately low
+  verifier:         0.35     # strongest when present
+  tool_grounding:   0.15
+  self_consistency: 0.20     # renormalized when absent
+```
+
+**Replace with a learned fuser once there is data.** Train a logistic regression on
+`signals → was_the_answer_actually_correct`, using the benchmark's outcome labels (see
+[02](02-complexity-estimator.md#source-2--outcome-labels-from-replay)). Logistic
+regression, not something larger: a handful of features, a few hundred labels, and we need
+the coefficients to be interpretable so we can show which signals carry real weight. That
+coefficient table is itself a good result to report.
+
+Hard fails bypass fusion entirely:
+
+- A tool result directly contradicted by the answer
+- Schema/format violation when structured output was requested
+- Empty or truncated generation
+- Verifier returns an explicit factual-error verdict
+
+## Thresholds scale with risk
+
+One fixed threshold is wrong: a wrong limerick and a wrong drug-interaction answer do not
+warrant the same bar.
+
+```yaml
+thresholds:
+  none:     0.50
+  low:      0.70
+  medium:   0.80
+  high:     0.90
+  critical: 0.95
+```
+
+A critical-risk request must clear 0.95 to terminate. If it cannot, after escalation to
+T3, the system **abstains**.
+
+## The escalation controller
+
+```python
+def decide(report, budget, tier, attempt, history) -> Decision:
+    if report.hard_fails and tier < Tier.T3 and budget.allows(next_tier(tier)):
+        return Escalate(reason=report.hard_fails[0])
+
+    if report.passed:
+        return Terminate(status=Status.OK)
+
+    # --- failed the bar ---
+    if tier is Tier.T3:
+        return Abstain(status=Status.LOW_CONFIDENCE, draft=best_of(history))
+
+    if attempt >= budget.max_escalations:
+        return Terminate(status=Status.ESCALATION_LIMIT, draft=best_of(history))
+
+    if not budget.allows(next_tier(tier)):
+        return Terminate(status=Status.BUDGET_EXHAUSTED, draft=best_of(history))
+
+    # Diminishing returns: if escalating isn't improving confidence, stop paying.
+    if history and (report.score - history[-1].score) < MIN_IMPROVEMENT:   # 0.05
+        return Terminate(status=Status.NO_IMPROVEMENT, draft=best_of(history))
+
+    return Escalate(reason="confidence_below_threshold")
+```
+
+Five properties worth calling out, because each is a bug we would otherwise ship:
+
+**1. Escalation is bounded.** `max_escalations` per tier plus a cumulative budget. The loop
+cannot run away.
+
+**2. Prior work is carried forward, not discarded.** The escalated attempt receives the
+previous draft and the reason it failed. The large model is asked to *review and correct*,
+not to start over. Cheaper and usually better than a cold retry.
+
+**3. Diminishing returns terminate.** If T2's confidence was 0.62 and T3's is 0.64, the
+problem is the question, not the tier. Spending more is waste. This check prevents the most
+expensive failure mode — ratcheting every ambiguous request to maximum spend.
+
+**4. `best_of(history)` never regresses.** If T1 scored 0.78 and T3 scored 0.71, we return
+T1's answer. Escalation must not be able to make the final answer worse.
+
+**5. Abstention is a valid outcome.** `"I'm not confident enough to answer this reliably"`
+at critical risk is correct behaviour, and we report the abstention rate as a headline
+metric rather than hiding it. A system that never abstains on a high-risk set is a system
+that is guessing.
+
+## What goes in the trace
+
+Every request produces a replayable trace — needed for the demo, for debugging, and as the
+training data for V2 and the learned fuser.
+
+```json
+{
+  "request_id": "r_01hx…",
+  "tier_path": ["T1", "T2"],
+  "verdict": {"difficulty": {"value": "simple", "confidence": 0.61}, "...": "..."},
+  "attempts": [
+    {"tier": "T1", "confidence": 0.58, "passed": false,
+     "signals": {"logprobs": 0.55, "estimator_prior": 0.61},
+     "spans": ["…"], "decision": "escalate"},
+    {"tier": "T2", "confidence": 0.87, "passed": true,
+     "signals": {"logprobs": 0.81, "tool_grounding": 0.95},
+     "spans": ["…"], "decision": "terminate"}
+  ],
+  "final_status": "ok",
+  "total_ms": 612, "total_usd": 0.0038,
+  "estimator": "jev-v1", "degraded": false
+}
+```
+
+The `tier_path` field is the demo's money shot: it shows the system changing its mind,
+which is the one thing a fixed pipeline can never do.

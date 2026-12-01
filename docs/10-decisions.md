@@ -1,0 +1,524 @@
+# 10 — Decisions and Open Questions
+
+Decision log. Each entry records what we chose, when, why, and what would make us change
+our mind. Append; don't rewrite history.
+
+---
+
+## D-001 — Tool calls replace RAG in the middle tier
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+The brief specifies "RAG + medium model" for the moderate tier. We implement "tool calls +
+medium model," with retrieval as the `doc_search` tool.
+
+**Why:** retrieval is one tool among several, and the brief already requires a tool layer
+(decision 4 of seven). Building both is more work for less generality. Real failure modes
+include arithmetic, current time, and live API state — none of which retrieval addresses,
+and all of which the always-large baseline gets wrong. It also deletes the vector DB,
+embedding host, and chunking pipeline from the critical path.
+
+**Cost:** reactive tool calling needs a second model turn, where RAG retrieves before a
+single turn. Mitigated by **planner-declared prefetch** — the estimator predicts needed
+tools, so they run in parallel ahead of the model turn.
+
+**Reversal condition:** if prefetch precision is poor (we fetch tools we don't need, or
+miss ones we do) *and* `doc_search` dominates the tool mix, a dedicated retrieval path may
+be worth it. Measure prefetch precision in the benchmark.
+
+Full reasoning: [03](03-routing-tiers-and-tools.md#why-tool-calls-instead-of-rag)
+
+---
+
+## D-002 — Jev is the judgment layer, not an encoder
+
+**Date:** 2026-11-28 · **Status:** Accepted · **Corrects an earlier assumption**
+
+The original plan described using Jev "for the encoder." Jev is not an encoder and emits no
+embeddings. Per TypeSafe AI's published posts it is a "System One Model": unstructured
+state in, typed values with calibrated probabilities out, via a parallel sampler, trained
+with RLCD. It deliberately does not generate strings.
+
+**Consequence:** V1 uses Jev *directly* as the stage-3 judgment layer — no embedding step,
+no head to train. The encoder-plus-heads design moved to V2. This makes the two versions
+genuinely distinct architectures rather than two flavours of one, which strengthens the
+comparison in the submission.
+
+**Reversal condition:** none; this is a factual correction.
+
+Detail: [02](02-complexity-estimator.md#what-jev-actually-is)
+
+---
+
+## D-003 — Difficulty and risk are separate axes
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+The estimator outputs difficulty and risk independently; the planner checks **risk first**.
+
+**Why:** `"is 400mg ibuprofen safe with my BP meds"` is trivially easy to parse and
+dangerous to get wrong. A single "complexity" score routes it cheaply. Difficulty governs
+how much compute; risk governs how much verification and how high the confidence bar.
+
+**Reversal condition:** none expected. This is the design's core insight and the
+adversarial benchmark subset exists to demonstrate it.
+
+Detail: [02](02-complexity-estimator.md#why-two-decisions-not-one)
+
+---
+
+## D-004 — Uncertainty routes upward
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+When `difficulty.confidence < 0.6`, route to a higher tier, never lower.
+
+**Why:** a confidently-wrong cheap answer costs more (in quality, and in the submission's
+credibility) than a mildly wasteful expensive one. Asymmetric loss justifies asymmetric
+policy.
+
+**Reversal condition:** if over-routing dominates the cost in the benchmark and escalation
+recall is high, the threshold can drop — the safety net would then be doing the work.
+
+---
+
+## D-005 — Hand-written tier table, not a learned policy, for V1/V2
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+Tier selection is a readable decision table in config.
+
+**Why:** auditability. We can explain any routing decision to a judge, which is worth more
+in a presentation than marginal accuracy. A learned policy also needs logged reward data
+that only exists *after* this version runs.
+
+**Reversal condition:** V3, once sufficient traces exist and V2 is demo-ready.
+
+---
+
+## D-006 — Telemetry before everything else
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+Spans, cost table and JSONL sink are V0-M2, before any estimator work.
+
+**Why:** the headline claim is arithmetic over span data. Telemetry added late means the
+final numbers are reconstructions. It also means the traces that train V2 exist from the
+first request onward.
+
+---
+
+## D-007 — Benchmark harness before V1
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+V0-M9 (harness + baselines B0–B3) completes before `JevEstimator` is written.
+
+**Why:** without a benchmark we cannot tell whether Jev improved routing or merely added
+latency — the central question of V1. More generally, any tuning done before the harness
+exists is tuning by vibes.
+
+---
+
+## D-008 — Verifier must be a different model family than the generator
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+**Why:** a model reviewing its own output agrees with itself regardless of correctness,
+because it shares its own blind spots. Cross-family disagreement is the actual signal.
+
+**Reversal condition:** none. If only one provider is available, we must say so plainly and
+discount the verifier signal's weight rather than pretend it works.
+
+---
+
+## D-009 — V2a (shared frozen encoder + heads) before V2b (separate fine-tunes)
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+Build one frozen encoder with six light heads. Promote a single head to a dedicated
+fine-tune only if the benchmark shows it is the bottleneck.
+
+**Why:** at hackathon data scale, six separately fine-tuned models will likely *lose* to
+V2a through overfitting, at six times the training cost and six forward passes of latency.
+One pass, minutes to train, independently swappable and independently calibrated heads.
+
+**Reversal condition:** V2-M7's comparison table. The likely promotion candidate is the
+risk head, since risk errors are the expensive ones.
+
+Detail: [02](02-complexity-estimator.md#v2b--fully-separate-fine-tuned-model-per-signal)
+
+---
+
+## D-010 — Abstention is a valid outcome
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+At T3 with confidence below the risk threshold, return `status=low_confidence` rather than
+a low-confidence answer. Abstention rate is a reported headline metric.
+
+**Why:** at critical risk, "I'm not confident enough to answer reliably" is the correct
+answer. A system that never abstains on a high-risk set is guessing, and reporting the rate
+openly is more credible than hiding it.
+
+---
+
+## D-011 — Record/replay cassettes for all external calls
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+**Why:** reproducible benchmarks (otherwise A/B runs measure provider variance), a demo
+that survives a bad conference network, deterministic golden tests, and insurance against
+Jev early-access lapsing mid-event. Cheap to build early, impossible to retrofit the night
+before.
+
+---
+
+## D-012 — Only our own measurements appear in the submission
+
+**Date:** 2026-11-28 · **Status:** Accepted
+
+No vendor-published performance figures in our report, including TypeSafe's "193.6× faster,
+444.6× cheaper" and 0% hallucination numbers.
+
+**Why:** their posts state plainly that reference answers are averaged from two vendors'
+models (biasing toward them), that latency was measured "from our laptops on the West
+Coast," and that the hallucination figure is a schema guarantee rather than an empirical
+result. Those claims may be true; they are not evidence we can borrow. Quoting them would
+be the easiest way to lose credibility with a technical judge.
+
+---
+
+## D-013 — Tier models match the SPROUT dataset (resolves Q-001 in part)
+
+**Date:** 2026-11-29 · **Status:** Accepted
+
+| Role | Model (OpenRouter) | Family |
+|---|---|---|
+| `small` (T1) | `meta-llama/llama-3.2-3b-instruct` | llama |
+| `medium` (T2) | `openai/gpt-4o-mini` | gpt |
+| `large` (T3) | `openai/gpt-4o` | gpt |
+| `verifier` | `meta-llama/llama-3.3-70b-instruct` | llama |
+
+Concrete values, prices and SPROUT column names: `config/base/models.yaml`.
+
+**Why:** `CARROT-LLM-Routing/SPROUT-o3mini` holds ~43K prompts, each answered by these exact
+models and graded by an LLM judge. Matching our tiers to its models turns those grades into
+**outcome labels for our own tiers** ("cheapest tier that scored ≥ 0.8"), which is the
+expensive oracle replay of D-M9 already done at ~140× the planned scale. All four models
+expose logprobs (confidence signal 2), and the verifier is a different family from `large`
+(D-008).
+
+**Cost:** these are 2024-generation models. The routing method is what we are judged on, and
+the model list is config, so newer models are a swap plus a re-labelling run.
+
+**Still open under Q-001:** `tiny` (T0), and the benchmark judge — which must be a family
+other than llama and gpt. T1's 120 ms budget with Llama 3.2 3B via OpenRouter is
+**unmeasured**; probe it before relying on it.
+
+**Reversal condition:** measured T1 latency far over budget, or a label-transfer check
+showing SPROUT's grades disagree with our own judge on a sample of our benchmark.
+
+---
+
+## D-014 — Tier head trained on SPROUT before the benchmark exists (deviation from D-007)
+
+**Date:** 2026-11-29 · **Status:** Accepted
+
+The tier head (`training/train_tier.py`) is trained now, before V0-M9. D-007 orders the
+benchmark first so that we do not tune by vibes.
+
+**Why the deviation is acceptable:** the work lives entirely in `training/` (not shipped,
+nothing in `pipeline/` changes), and it is evaluated against SPROUT's own held-out split
+using real per-model outcomes, not against impressions. It de-risks V1's data and
+architecture questions early.
+
+**Guard rails:** SPROUT eval numbers are a *training diagnostic*, never a submission
+result (D-012 spirit). Thresholds chosen on SPROUT are re-tuned once the benchmark exists.
+Only the **tier** head is trained; risk, domain and tools heads still need the docs/12
+dataset, because SPROUT has no such labels and almost no high-risk content.
+
+---
+
+## D-015 — T1 is Llama 3.1 8B, not Llama 3.2 3B (amends D-013)
+
+**Date:** 2026-11-29 · **Status:** Accepted
+
+`small` (T1) changes from `meta-llama/llama-3.2-3b-instruct` to
+`meta-llama/llama-3.1-8b-instruct`. The 3-tier design is kept.
+
+**Why:** with the 3B model, T1 cost $0.294 per 1k requests against T2's $0.338 (its answers
+are longer and its output price higher), so a router gained almost nothing by choosing
+T1 and the two-step router sent only 2–12% of traffic there. On SPROUT's validation split
+(not eval), with real token counts and OpenRouter prices:
+
+| Model | Mean score | Cost / 1k requests | vs T2 |
+|---|---|---|---|
+| llama-3.2-3b (old T1) | 0.641 | $0.294 | 1.2× cheaper |
+| **llama-3.1-8b (new T1)** | **0.697** | **$0.085** | **4.0× cheaper** |
+| gpt-4o-mini (T2) | 0.814 | $0.338 | — |
+
+It dominates the old choice: stronger and cheaper. It is the only cheaper option that keeps
+SPROUT labels valid; SPROUT's other small models (Llama 3.2 1B, Granite 2B/8B, Mixtral,
+Titan) are not on OpenRouter.
+
+**Unverified:** T1's 120 ms latency budget. Probe before relying on it.
+
+**Reversal condition:** measured latency far over budget, or a cheaper SPROUT-covered model
+becomes available.
+
+## D-016 — Router heads: embedding + hand features + TF-IDF score into LightGBM; RAG stays a tool
+
+**Date:** 2026-11-30 · **Status:** Accepted (replaces TF-IDF LogReg as the default head
+once wired into `pipeline/`)
+
+The design plan (plan.pdf, "Complexity and risk estimator") specifies one LightGBM per head
+over the 384-d bge-small embedding plus cheap hand features. `training/train_lgbm.py`
+trains it on the same filtered SPROUT splits as v5 (run `sprout-lgbm-v1-20261129T230925Z`,
+eval n = 5,526, knobs chosen on `selection`):
+
+| Head input → model | AUC small | AUC medium | ECE small | ECE medium |
+|---|---|---|---|---|
+| TF-IDF → LogReg (v5, shipped) | 0.777 | 0.780 | 0.055 | 0.073 |
+| Embedding → LogReg | 0.769 | 0.764 | 0.061 | 0.074 |
+| Embedding + 11 hand features → LightGBM | 0.783 | 0.792 | 0.049 | 0.072 |
+| **+ out-of-fold TF-IDF LogReg probability → LightGBM** | **0.791** | **0.797** | **0.048** | 0.073 |
+
+Two-step routing at the 98 % target: $1.90 / 1k (−62 % vs always-T3, target met) against
+$2.31 (−54 %) for v5. At 99 % it reached 98.5 % on eval at $2.11 (missed by 0.5 pt; v5 met
+it at $2.73). Single-request routing on M1 CPU, one thread: 1.2 ms for v5; 16 ms p50 /
+71 ms p95 for the LightGBM path, almost all of it the torch embedding of long prompts.
+
+**Retrieval is not a router head.** The plan's `needs_retrieval` head and `M+RAG` label are
+dropped: RAG remains the `doc_search` tool (D-001), chosen by the future `tool` head.
+
+**Why:** +0.014 / +0.017 AUC and better calibration on a 5.5K eval set; the TF-IDF score
+and the embedding carry different signal (gain shares: TF-IDF prob 38–56 %, embedding
+30–48 %, hand features ~14 %).
+
+**Open:** the embedding's p95 must come down for T1's 120 ms budget — ONNX export and a
+shorter `max_seq_length` for routing are the first things to try. Not yet measured.
+
+**Reversal condition:** the latency work fails to bring routing p95 under ~20 ms, or the
+benchmark (V0-M9) shows no cost gain over TF-IDF LogReg.
+
+## D-017 — Router embeds only the first 128 tokens (amends D-016)
+
+**Date:** 2026-11-30 · **Status:** Accepted
+
+The D-016 router embeds `router_text` truncated to **128 tokens**
+(`encoder.routing_max_seq_length`), not 512. Stored 512-token embeddings remain for
+near-duplicate removal, so splits are unchanged. Served with torch on CPU, one thread, on
+the M1 for now; the ONNX exports stay as the candidate for the deployment CPU.
+
+**Evidence:** `training/onnx_router.py` (run `sprout-onnx-v1-20261130T014644Z`) and the
+retrained heads (run `sprout-lgbm-v2-route128-20261130T020654Z`), eval n = 5,526:
+
+| Router (LightGBM, emb + hand + TF-IDF prob) | AUC small | AUC medium | ECE small | ECE medium |
+|---|---|---|---|---|
+| 512-token embedding (D-016) | 0.791 | 0.797 | 0.048 | 0.073 |
+| **128-token embedding** | **0.791** | **0.802** | **0.033** | **0.072** |
+
+| Single request, M1 CPU, 1 thread (200 requests) | p50 | p95 |
+|---|---|---|
+| Embedding, 512 tokens | 14.4 ms | 63.2 ms |
+| Embedding, 128 tokens | 15.2 ms | 23.0 ms |
+| Router total, 128 tokens (embed + hand + LightGBM heads) | 17.4 ms | 25.4 ms |
+| plus TF-IDF LogReg column | +1.2 ms | +1.5 ms |
+
+ONNX Runtime was slower than torch on Apple Silicon (fp32 p95 83 ms, int8 32 ms at 128
+tokens; CoreML provider 54 ms): torch's CPU path uses Apple Accelerate. int8 changes AUC by
+≤ 0.005. Re-measure on the deployment CPU, where ONNX int8 is the expected winner.
+
+**Two-step routing (knobs on selection, scored on eval):** 98 % target $2.14 / 1k, reached
+97.8 %; 99 % target $2.18 / 1k, reached 98.6 %. Both missed by ≤ 0.4 pt. TF-IDF LogReg met
+both, at $2.31 and $2.73. At these margins the miss is threshold-selection noise on 2,742
+selection rows; AUC and ECE are the reliable comparison. The benchmark (V0-M9) decides.
+
+**Why:** difficulty is decided in the opening of a prompt. The tail of long prompts cost
+40 ms of p95 and carried no signal.
+
+**Still open:** D-016's 20 ms p95 target is missed by about 7 ms. Next levers: 64 tokens,
+and computing the embedding concurrently with the TF-IDF column.
+
+**Reversal condition:** benchmark traffic with long prompts where the question comes after
+token 128 and the router misroutes them. Question-first cleaning (docs/13 §12) is the
+mitigation already in place.
+
+## D-018 — TF-IDF removed; the router is LightGBM over embedding + hand features (amends D-016)
+
+**Date:** 2026-11-30 · **Status:** Accepted
+
+TF-IDF is dropped from the project: as the standalone router (v5 `tfidf_logreg`) and as an
+input column of the LightGBM router. Each head is now a LightGBM over the 128-token
+bge-small embedding (D-017) plus the 11 hand features, isotonic-calibrated.
+
+**Cost of the change (eval n = 5,526, same splits):**
+
+| Router | AUC small | AUC medium | ECE small | ECE medium | Routing p50 / p95 (M1, 1 thread) |
+|---|---|---|---|---|---|
+| D-017: emb + hand + TF-IDF prob | 0.791 | 0.802 | 0.033 | 0.072 | ~18.6 / ~26.9 ms |
+| **D-018: emb + hand** (run `sprout-lgbm-v3-20261130T021514Z`) | **0.788** | **0.791** | **0.037** | **0.072** | **17.3 / 25.4 ms** |
+| Reference: embedding → LogReg | 0.760 | 0.764 | 0.060 | 0.072 | — |
+
+Two-step routing (knobs on selection, scored on eval): 98 % target $1.68 / 1k, reached
+97.8 %; 99 % target $2.21 / 1k, reached 98.7 %. Both missed by ≤ 0.3 pt, as with D-017.
+
+**Why:** one model family and one input pipeline instead of two. No 50K-term vocabulary
+to fit, version and ship next to the encoder. TF-IDF overfit badly (train AUC 0.92–0.96
+vs eval 0.78). The accuracy cost is 0.003 / 0.011 AUC.
+
+**Removed with it:** `training/train_improved.py` (TF-IDF stacking and difficulty
+regression; superseded by D-016). Its `improve:` config and the `tfidf:` config are gone.
+`train_tier.py` keeps only the embedding linear probe. `live_check` and `jev_eval` now load
+the LightGBM artifact through `training/router.py`.
+
+**Watch:** this router's train AUC is 0.90 / 0.95 against 0.79 on eval. That is more
+overfitting than the D-017 router, which stopped early at 17–156 trees. Regularisation
+(`num_leaves`, `min_child_samples`, `feature_fraction`) is the first tuning lever. Tune it
+on `selection`, never on `eval`.
+
+**Reversal condition:** the benchmark (V0-M9) shows the TF-IDF column's +0.011 medium-head
+AUC is worth a measurable cost saving.
+
+## D-019 — Router regularisation tuned per head; the train/eval gap is label noise, not the target
+
+**Date:** 2026-11-30 · **Status:** Accepted
+
+`training/tune_lgbm.py` searched 36 regularisation settings per head (`num_leaves` 7/15/31,
+`min_child_samples` 40/150/400, `feature_fraction` 0.2/0.5, `lambda_l2` 1/10). Settings
+were ranked by raw AUC on calibration + selection (5,254 rows); eval was never used to
+choose. Winners went into `lgbm.head_params`. The main change is `feature_fraction` 0.5 →
+0.2 (column subsampling) for both heads.
+
+| Router (run) | AUC small | AUC medium | ECE small | ECE medium | Train AUC s / m |
+|---|---|---|---|---|---|
+| D-018 (`sprout-lgbm-v3-…021514Z`) | 0.788 | 0.791 | 0.037 | 0.072 | 0.897 / 0.950 |
+| **Tuned (`sprout-lgbm-v4-tuned-20261130T022342Z`)** | **0.789** | **0.794** | **0.029** | **0.072** | 0.892 / 0.964 |
+
+Two-step routing (knobs on selection, scored on eval): the 98 % target is now **met**, at
+$1.80 / 1k (−64 %). The 99 % target reached 98.9 % at $2.46 (missed by 0.1 pt). Routing
+p50 / p95 is 16.8 / 24.6 ms on M1, one thread.
+
+**Finding: stronger regularisation shrank the gap but lowered held-out AUC.** The most
+regularised settings (7 leaves, 400 rows per leaf) cut the train/select gap to about 0.03
+but scored 0.76–0.78 on selection. The best settings sit at the flexible edge of the grid.
+Training labels are single noisy pass/fail outcomes, so a flexible model "fits" noise on
+train while held-out ranking still improves. Early stopping already guards held-out
+performance. **We optimise held-out AUC, not the train/eval gap.**
+
+**Caveat:** the AUC gains (+0.001 / +0.003) are within selection noise (about ±0.006).
+The real wins are calibration (small-head ECE 0.037 → 0.029) and meeting the 98 % target.
+Early stopping on a 2.5K-row train slice is itself noisy: neighbouring settings stopped at
+14 vs 306 trees.
+
+**Next levers if needed:** average several seeds or bags (variance reduction without
+underfitting), or a larger early-stopping slice. Do not tighten regularisation further.
+
+## D-020 — Each router head averages 5 LightGBMs with different seeds
+
+**Date:** 2026-11-30 · **Status:** Accepted
+
+Each head is now the mean of `lgbm.n_seeds` = 5 LightGBMs (seeds 13–17), isotonic-calibrated
+on the average (`SeedEnsemble` in `training/train_lgbm.py`). Each seed changes LightGBM's
+row and column sampling **and** which train rows form the early-stopping slice. Across 10
+seeds, early stopping chose 265–580 trees (small head) and 74–427 (medium head). That spread
+is the variance being averaged out.
+
+**Choosing K** (`training/tune_seeds.py`, run `sprout-lgbm-tune-v1-seeds-20261130T023055Z`):
+raw AUC on calibration + selection for K = 1, 3, 5, 10, keeping the smallest K within 0.001
+of the best. The small head chose 5 (0.7895 → 0.7934) and the medium head chose 3 (0.8011 →
+0.8052; K = 5 scores 0.8048). One shared K = 5 is used. Eval was not used to choose.
+
+| Router (run) | AUC small | AUC medium | ECE small | ECE medium | Routing p50 / p95 (M1, 1 thread) |
+|---|---|---|---|---|---|
+| D-019, 1 seed (`sprout-lgbm-v4-tuned-…022342Z`) | 0.789 | 0.794 | 0.029 | 0.072 | 16.8 / 24.6 ms |
+| **5 seeds (`sprout-lgbm-v5-seeds-20261130T023400Z`)** | **0.797** | **0.799** | 0.046 | 0.072 | 19.4 / 27.3 ms |
+
+**Costs, recorded rather than hidden:**
+- Small-head ECE rose from 0.029 to 0.046. It is still within the 0.10 target, but it got worse.
+- Two-step routing: 98 % target $2.07 / 1k, reached 97.4 % (missed; v4 met it at $1.80);
+  99 % target $2.29 / 1k, reached 98.6 % (missed). These pass/miss flips track
+  threshold-selection noise on 2,742 rows (D-017). AUC on 5,526 rows is the more reliable
+  comparison, and it improved by +0.008 / +0.005.
+- The heads take 5.1 ms instead of 2.2 ms per request: routing p95 is 27.3 ms against the
+  20 ms target.
+
+**Reversal condition:** the benchmark (V0-M9) shows no cost gain over 1 seed, or the latency
+budget cannot absorb +3 ms. K = 3 is the fallback: it gives most of the AUC gain for 1 ms.
+
+---
+
+# Open questions
+
+Each needs an owner and a date. Blockers are marked.
+
+## Q-001 — Which concrete models? **(blocker for V0-M3)**
+
+> **2026-11-29:** `small`, `medium`, `large` and `verifier` resolved by D-013. `tiny` and
+> the judge remain open.
+
+Need provider and model for `tiny`, `small`, `medium`, `large`, `verifier`, plus the LLM
+judge. Constraints:
+
+- `verifier` must be a **different family** from `large` (D-008)
+- Judge must be a different family from every generator *and* verifier
+- `small` must be fast enough that T1 total stays under 120 ms — which in practice means
+  the provider's own latency, not just the model's size, is the deciding factor
+- Needs logprobs exposed, or confidence signal 2 is unavailable
+  ([04](04-confidence-and-escalation.md#signal-2--token-logprobs))
+
+**Depends on:** which API keys the team actually has. Resolve first.
+
+## Q-002 — Jev access **(blocker for V1)**
+
+Early access with a waitlist. Who has applied? When?
+
+Until granted, V1 cannot start. V1-M0's latency probe needs real access.
+[07](07-version-plan.md#v1-m0-is-a-gate-not-a-task) lists the decision table for each
+possible outcome, including "no access granted" — in which case we go V0 → V2 directly and
+document the vendor-access risk.
+
+## Q-003 — Which modalities do we actually implement?
+
+The brief lists vision and audio. Both add a latency floor above the easy tier by
+construction ([01](01-system-architecture.md#modality-nodes)).
+
+Options: (a) both, ~20 benchmark items each; (b) vision only; (c) stub both with a
+clearly-labelled passthrough and spend the time on routing quality.
+
+Recommendation: **(b) vision only**, properly, plus an audio stub. One working modality
+demonstrates the capability; two half-working ones demonstrate neither. Decide by V0-M4.
+
+## Q-004 — `doc_search` corpus and backend
+
+What documents? BM25 or a vector index?
+
+Recommendation: BM25 over a small hand-assembled corpus (a fictional company's policies —
+easy to write, easy to verify answers against, and makes the demo narrative coherent).
+Swap in a vector index only if the benchmark shows retrieval quality is the bottleneck;
+the tool interface makes that a drop-in change.
+
+## Q-005 — Deadline and team split?
+
+Not in the brief PDF. Needed to decide whether V2 is realistic and whether V3 is worth
+mentioning. The milestone list in [07](07-version-plan.md) is ordered but not dated.
+
+Also: who owns which stage? The repo is structured so stages are independently buildable
+behind protocols — but only if owners are assigned and the contracts in
+[09](09-data-contracts.md) are frozen early.
+
+## Q-006 — Demo surface?
+
+A judge watching the tier distribution shift as they type easy vs. hard questions
+understands the project in seconds. Options: CLI with live output, a small web dashboard,
+or a side-by-side NeuroRoute-vs-always-large comparison view.
+
+Recommendation: **side-by-side comparison**, showing both answers with cost, latency and
+tier for each. It demonstrates the claim rather than describing it. `client_hints.force_tier`
+([09](09-data-contracts.md#stage-1--request)) exists to support exactly this.
+
+## Q-007 — Does the dataset need human quality labels?
+
+The LLM judge needs validation ([08](08-benchmark-plan.md#scoring-quality)). Plan: hand-score
+~30 items and report judge–human agreement. Who does that, and when?
