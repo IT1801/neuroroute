@@ -1,0 +1,52 @@
+# Concrete models per role. Resolves Q-001 for the generator tiers and verifier
+# (see docs/10-decisions.md, D-013). `tiny` and the benchmark judge are still open.
+#
+# Tier models deliberately match models in the SPROUT routing dataset, so its
+# per-model correctness scores are outcome labels for *our* tiers (D-013).
+#
+# Prices: USD per 1M tokens, from OpenRouter's public model list on 2026-11-29.
+# Re-check before benchmarking; prices change.
+
+provider: openrouter
+
+roles:
+  # D-015: was llama-3.2-3b ($0.05/$0.33); 3.1-8b is stronger and ~3.5x cheaper
+  # per request on SPROUT's token counts.
+  small:
+    model: meta-llama/llama-3.1-8b-instruct
+    family: llama
+    sprout_column: wxai-llama-3-1-8b-instruct
+    price_in_per_mtok: 0.05
+    price_out_per_mtok: 0.08
+    logprobs: true
+
+  medium:
+    model: openai/gpt-4o-mini
+    family: gpt
+    sprout_column: openai-gpt-4o-mini
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.60
+    logprobs: true
+
+  large:
+    model: openai/gpt-4o
+    family: gpt
+    sprout_column: openai-gpt-4o
+    price_in_per_mtok: 2.50
+    price_out_per_mtok: 10.00
+    logprobs: true
+
+  # Must be a different family from `large` (D-008): llama vs gpt.
+  verifier:
+    model: meta-llama/llama-3.3-70b-instruct
+    family: llama
+    sprout_column: wxai-llama-3-3-70b-instruct
+    price_in_per_mtok: 0.59
+    price_out_per_mtok: 0.79
+    logprobs: true
+
+# Tier -> role. T0 (reflex/cache) has no model and is not trained here.
+tiers:
+  T1: small
+  T2: medium
+  T3: large

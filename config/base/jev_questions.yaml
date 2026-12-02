@@ -1,0 +1,98 @@
+# Jev (TypeSafe System One) questions for the routing decision. Criteria strings
+# are the whole prompt-engineering surface of the Jev estimator (docs/02): treat
+# them as hyperparameters, tune against the benchmark, never inline in code.
+#
+# Request format (from TypeSafe's public jev-1.13.0 logs):
+#   {"model": ..., "questions": {name: {"type": "choice", "instructions": ...,
+#    "criteria": {label: description}}}, "state": {...}}
+#
+# Four context levels, evaluated by training/jev_eval.py. Pass rates quoted
+# below are measured on SPROUT's TRAIN split only (rows no tier solves excluded),
+# so nothing here is derived from calibration, selection or eval rows.
+
+model: jev-1.13.0
+
+variants:
+  # 1. No knowledge of our models.
+  generic:
+    small_suffices:
+      type: choice
+      instructions: >-
+        Would a small, fast language model answer this request correctly?
+      criteria:
+        "yes": "Simple request a small language model handles reliably."
+        "no": "Hard request a small language model is likely to get wrong."
+    medium_suffices:
+      type: choice
+      instructions: >-
+        Would a mid-sized, inexpensive language model answer this request correctly?
+      criteria:
+        "yes": "Request a capable mid-sized model handles reliably."
+        "no": "Request that needs a frontier-scale model to get right."
+
+  # 2. Names and general capabilities of our tier models.
+  models:
+    small_suffices:
+      type: choice
+      instructions: >-
+        Would Llama-3.1-8B-Instruct, an 8-billion-parameter open model, answer this
+        request correctly (judged against a reference answer)?
+      criteria:
+        "yes": "Within Llama-3.1-8B's ability: everyday knowledge, short instructions,
+          simple reasoning, light arithmetic."
+        "no": "Beyond Llama-3.1-8B: multi-step reasoning, hard math, expert knowledge,
+          or long careful reading."
+    medium_suffices:
+      type: choice
+      instructions: >-
+        Would GPT-4o-mini answer this request correctly (judged against a reference
+        answer)? If not, the request would be sent to GPT-4o.
+      criteria:
+        "yes": "Within GPT-4o-mini's ability: most general, coding and standard
+          math questions, and reading supplied context."
+        "no": "Needs GPT-4o or better: graduate-level science, hardest competition
+          math, or long multi-step reasoning."
+
+  # 3. Measured failure profiles of our tier models.
+  profiles:
+    small_suffices:
+      type: choice
+      instructions: >-
+        Would Llama-3.1-8B-Instruct answer this request correctly (judged against a
+        reference answer)? Measured pass rates: 77% overall; 94% answering from
+        supplied context; 86% for prompts under 150 characters; 94% on easy
+        competition math (level 1) falling to 62% on the hardest (level 5); 60% on
+        multiple-choice exam questions; 47% on graduate-level science.
+      criteria:
+        "yes": "Short factual or definitional question; answering or summarising from
+          supplied context; casual or conversational request; simple rewrite or code
+          snippet; easy one- or two-step math."
+        "no": "Multiple-choice exam question across a specialist subject (law,
+          engineering, chemistry, economics, psychology); graduate-level science;
+          competition math needing several non-obvious steps (geometry, number theory,
+          combinatorics, proofs); prompts of 400-1000 characters setting up a
+          multi-part problem."
+    medium_suffices:
+      type: choice
+      instructions: >-
+        Would GPT-4o-mini answer this request correctly (judged against a reference
+        answer)? If not, it is sent to GPT-4o. Measured pass rates: 89% overall; 96%
+        on general requests and on answering from supplied context; 99% on easy
+        competition math falling to 80% on the hardest; 78% on multiple-choice exam
+        questions; 58% on graduate-level science.
+      criteria:
+        "yes": "General knowledge, writing, coding, or conversational request;
+          answering from supplied context; competition math up to medium difficulty;
+          standard textbook science."
+        "no": "Graduate-level science question with plausible distractor options;
+          hardest competition math (long chains of algebra or casework); dense
+          multiple-choice question in a specialist field that hinges on a precise
+          technical detail or calculation."
+
+  # 4. Profiles plus real labelled examples drawn from the train split.
+  profiles_examples:
+    base: profiles
+    # Examples per question: half where the model passed, half where it failed,
+    # sampled from the train split with `jev_eval.seed`.
+    examples_per_question: 16
+    example_max_chars: 400
