@@ -1,0 +1,132 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "neuroroute"
+version = "0.1.0"
+description = "An inference system that plans its own compute path per request"
+requires-python = ">=3.11"
+readme = "README.md"
+
+# Runtime only. Anything that is not needed to serve a request belongs in an
+# extra, so the production image stays small. See docs/11-repo-structure.md.
+dependencies = [
+    "pydantic>=2.7",
+    "pydantic-settings>=2.2",
+    "fastapi>=0.111",
+    "uvicorn[standard]>=0.30",
+    "httpx>=0.27",
+    "pyyaml>=6.0",
+    "structlog>=24.1",
+    "python-ulid>=2.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2",
+    "pytest-asyncio>=0.23",
+    "pytest-cov>=5.0",
+    "ruff>=0.5",
+    "mypy>=1.10",
+    "pre-commit>=3.7",
+    "types-pyyaml",
+]
+# V2 only. Never installed in the serving image.
+train = [
+    "torch>=2.3",
+    "sentence-transformers>=3.0",
+    "scikit-learn>=1.5",
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "pyarrow>=16",
+    "matplotlib>=3.9",
+    "scipy>=1.13",
+    "lightgbm>=4.7",
+    "onnx>=1.17",
+    "onnxruntime>=1.20",
+    "onnxscript>=0.5",
+]
+# Benchmark harness and reporting.
+bench = [
+    "numpy>=1.26",
+    "pandas>=2.2",
+    "matplotlib>=3.9",
+    "scipy>=1.13",
+]
+
+[project.scripts]
+neuroroute = "neuroroute.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/neuroroute"]
+
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests", "bench", "training"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",      # pycodestyle, pyflakes
+    "I",                # isort
+    "B",                # bugbear
+    "UP",               # pyupgrade
+    "ASYNC",            # async correctness
+    "S",                # bandit (security)
+    "T20",              # no print()
+    "RET", "SIM", "C4",
+    "TID",              # banned / relative imports
+    "PTH",
+]
+ignore = [
+    "S101",             # assert is fine in tests and plan invariants
+]
+
+# Rule 1 of docs/06-coding-patterns.md, mechanically enforced:
+# the pipeline may not import a concrete provider or estimator.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"neuroroute.providers.models.openai".msg = "Import the ModelClient protocol from providers.models.base; wire concretes in api/deps.py."
+"neuroroute.pipeline.estimator.jev".msg = "Import the ComplexityEstimator protocol from pipeline.estimator.base; wire concretes in api/deps.py."
+"neuroroute.pipeline.estimator.trained".msg = "Import the ComplexityEstimator protocol from pipeline.estimator.base; wire concretes in api/deps.py."
+"neuroroute.pipeline.estimator.heuristic".msg = "Import the ComplexityEstimator protocol from pipeline.estimator.base (heuristic is allowed only as a fallback inside estimator/)."
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**"   = ["S", "T20"]
+"bench/**"   = ["T20"]
+"training/**" = ["T20"]
+"scripts/**" = ["T20"]
+# api/deps.py is the one place concrete wiring is allowed.
+"src/neuroroute/api/deps.py" = ["TID251"]
+"src/neuroroute/pipeline/estimator/*.py" = ["TID251"]
+
+# ---------------------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_unreachable = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["bench.*", "training.*", "scripts.*"]
+strict = false
+
+# ---------------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "integration: hits real external APIs; nightly only",
+    "load: concurrency and latency tests",
+    "golden: full pipeline against recorded cassettes",
+]
+
+[tool.coverage.run]
+source = ["src/neuroroute"]
+branch = true

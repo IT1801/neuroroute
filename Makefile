@@ -1,0 +1,54 @@
+# NeuroRoute — the commands anyone needs.
+# Windows: run these under Git Bash, or copy the command bodies.
+
+.PHONY: help install fmt lint types test test-all bench probe serve clean check
+
+help:
+	@echo "install    editable install with dev extras"
+	@echo "fmt        ruff format + autofix"
+	@echo "lint       ruff check"
+	@echo "types      mypy strict on src/"
+	@echo "test       unit + contract (fast, no network)"
+	@echo "test-all   + golden (needs cassettes)"
+	@echo "check      lint + types + test   <- run before every commit"
+	@echo "bench      full benchmark against all baselines"
+	@echo "probe      V1-M0: measure real Jev latency (the gate)"
+	@echo "serve      run the API with reload"
+
+install:
+	python -m pip install -e ".[dev]"
+	pre-commit install
+
+fmt:
+	ruff format .
+	ruff check --fix .
+
+lint:
+	ruff check .
+	ruff format --check .
+
+types:
+	mypy src/neuroroute
+
+test:
+	pytest tests/unit tests/contract
+
+test-all:
+	NEUROROUTE_CASSETTE=replay pytest tests/unit tests/contract tests/golden
+
+# The pre-commit gate from docs/06-coding-patterns.md.
+check: lint types test
+
+bench:
+	NEUROROUTE_CASSETTE=replay python -m bench.run --systems all
+
+# docs/07-version-plan.md: run this BEFORE writing any Jev code.
+probe:
+	python scripts/probe_jev_latency.py --n 100
+
+serve:
+	uvicorn neuroroute.api.app:create_app --factory --reload
+
+clean:
+	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage
+	find . -type d -name __pycache__ -prune -exec rm -rf {} +
