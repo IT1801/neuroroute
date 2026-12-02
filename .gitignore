@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.env
+training/cache/
+artifacts/heads/
+runs/
+*.pdf
