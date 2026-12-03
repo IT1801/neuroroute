@@ -1,0 +1,260 @@
+# Training config for the tier head trained on SPROUT outcome labels.
+# Documented in docs/13-model-architecture.md, section "SPROUT tier head".
+
+run_name: sprout-tier-v5-heldout-select
+seed: 13
+
+data:
+  hf_dataset: CARROT-LLM-Routing/SPROUT-o3mini
+  cache_dir: training/cache/sprout
+  # SPROUT's own splits map onto ours: train / calibration / eval (docs/12).
+  split_map:
+    train: train
+    validation: calibration
+    test: eval
+  labels_path: training/cache/sprout_labels.parquet
+
+labels:
+  models_config: config/base/models.yaml
+  # A tier "suffices" when its model's judge score is at least this.
+  sufficient_score: 0.8
+  # When no tier suffices, label the row with the top tier: uncertainty routes
+  # up, never down (D-004). The escalation controller decides about abstaining.
+  unsolved_label: T3
+  tiers: [T1, T2, T3]
+  # Soft labels for the two-step heads. A tier's own model answered each prompt
+  # once, so its pass/fail is partly luck. Peers are SPROUT models of similar
+  # accuracy (validation-split mean score in brackets); their outcomes smooth
+  # the label:  p = self_weight * own + (1 - self_weight) * mean(peers).
+  # Calibration and eval always use the tier model's own hard outcome.
+  peers:
+    T1:  # llama-3.1-8b [0.697]
+      - wxai-granite-3-8b-instruct-8k-max-tokens  # [0.666]
+      - wxai-llama-3-2-3b-instruct                # [0.641]
+    T2:  # gpt-4o-mini [0.814]
+      - wxai-llama-3-1-70b-instruct               # [0.813]
+      - wxai-llama-3-3-70b-instruct               # [0.813]
+  peer_self_weight: 0.5
+  # `difficulty_frac` column: the fraction of these models whose answer passes.
+  # Far less noisy than one model's single attempt (kept for analysis).
+  difficulty_models:
+    - openai-o3-mini
+    - openai-gpt-4o
+    - openai-gpt-4o-mini
+    - aws-claude-3-5-sonnet-v1
+    - aws-titan-text-premier-v1
+    - wxai-llama-3-405b-instruct
+    - wxai-llama-3-3-70b-instruct
+    - wxai-llama-3-1-70b-instruct
+    - wxai-llama-3-1-8b-instruct
+    - wxai-llama-3-2-3b-instruct
+    - wxai-llama-3-2-1b-instruct
+    - wxai-mixtral-8x7b-instruct-v01
+    - wxai-granite-3-8b-instruct-8k-max-tokens
+    - wxai-granite-3-2b-instruct-8k-max-tokens
+
+cleaning:
+  # Text cleaning builds `router_text` (what the estimator sees); the raw
+  # `prompt` is kept untouched next to it. See training/clean.py.
+  #
+  # Instruction boilerplate shared by every row of a source. Left in, it teaches
+  # "which dataset is this" instead of difficulty (docs/13 §11). Regexes,
+  # matched at the start of the prompt and removed.
+  strip_prefixes:
+    - "^You are an knowledge expert, you are supposed to answer the multi-choice question to derive your final answer as `The answer is \\.\\.\\.`\\s*Q:\\s*"
+    - "^Use the following pieces of context to answer the question\\.\\s*"
+    - "^Context:\\s*"
+  # Prompts that end with "<marker> question": move the question to the front
+  # so encoder truncation cuts the context, not the question.
+  question_first_marker: "Question:"
+  # Only restructure when the prompt is long enough to be truncated.
+  question_first_min_chars: 1500
+  # MATH diagrams: Asymptote source code -> a placeholder token.
+  replace_patterns:
+    - pattern: "\\[asy\\].*?\\[/asy\\]"
+      repl: " [diagram] "
+  # Hard cap after cleaning (~512 bge tokens).
+  max_chars: 2000
+
+  # Label-noise filters. Applied to train and calibration only; eval is left
+  # as real traffic so routing numbers stay honest.
+  # Rows no tier solves carry no routing signal (every choice fails).
+  drop_unsolved: true
+  # Partial-credit judge scores in [low, high) are ambiguous labels.
+  partial_credit_band: [0.5, 0.8]
+
+dedupe:
+  # Exact (normalized-text) duplicates are always removed across splits.
+  # Near duplicates: drop calibration/eval rows whose cosine similarity to any
+  # train row is at or above this (docs/12, "Deduplicate before splitting"),
+  # and later train rows that near-duplicate an earlier train row.
+  near_dup_cosine: 0.95
+  chunk_rows: 2048
+
+encoder:
+  name: BAAI/bge-small-en-v1.5
+  # Stored embeddings (near-duplicate detection, docs/12) use the full length.
+  max_seq_length: 512
+  # The router heads embed only the first N tokens (D-017): same AUC as 512,
+  # and single-request p95 falls from 63 ms to 23 ms on M1 CPU.
+  routing_max_seq_length: 128
+  batch_size: 64
+  # "auto" uses Apple MPS when available, else CPU.
+  device: auto
+  embeddings_dir: training/cache/embeddings
+
+
+logreg:
+  max_iter: 2000
+  C: 1.0
+  class_weight: balanced
+
+lgbm:
+  # training/train_lgbm.py: THE router (D-016, D-017, D-018) — one LightGBM per
+  # head over the routing-length embedding plus cheap hand features.
+  # Retrieval is not a router head: RAG stays a tool (`doc_search`, D-001).
+  run_name: sprout-lgbm-v5-seeds
+  n_estimators: 2000
+  learning_rate: 0.03
+  num_leaves: 31
+  min_child_samples: 40
+  feature_fraction: 0.5
+  bagging_fraction: 0.8
+  bagging_freq: 1
+  lambda_l2: 1.0
+  # Early stopping on a slice of TRAIN (never calibration/selection/eval).
+  early_stopping_rounds: 100
+  early_stopping_fraction: 0.1
+  # Single-request latency check: this many eval prompts, one at a time, on CPU.
+  latency_samples: 200
+  # Routing p95 target (D-016); every latency check reports against it.
+  latency_budget_p95_ms: 20
+  # Per-head overrides of num_leaves, min_child_samples, feature_fraction,
+  # bagging_fraction, lambda_l2, learning_rate. Set from training/tune_lgbm.py.
+  # Run sprout-lgbm-tune-v1-20261130T022311Z (D-019): the main change is
+  # feature_fraction 0.2 (column subsampling).
+  head_params:
+    small_suffices: {num_leaves: 31, min_child_samples: 40, feature_fraction: 0.2, lambda_l2: 10.0}
+    medium_suffices: {num_leaves: 31, min_child_samples: 40, feature_fraction: 0.2, lambda_l2: 1.0}
+  # Each head is the mean of this many LightGBMs with seeds seed, seed+1, ... (D-020).
+  # Chosen by training/tune_seeds.py (run sprout-lgbm-tune-v1-seeds-20261130T023055Z).
+  n_seeds: 5
+
+lgbm_tune:
+  # training/tune_lgbm.py: regularisation grid per head. Each config is fit on
+  # train (early stopping on a train slice) and ranked by raw AUC on the
+  # `select_on` splits; eval is scored only for the winner and the current config.
+  run_name: sprout-lgbm-tune-v1
+  select_on: [calibration, selection]
+  grid:
+    num_leaves: [7, 15, 31]
+    min_child_samples: [40, 150, 400]
+    feature_fraction: [0.2, 0.5]
+    lambda_l2: [1.0, 10.0]
+  # training/tune_seeds.py (D-020): ensemble sizes to compare, and
+  # pick the smallest whose select AUC is within this of the best (latency).
+  seed_counts: [1, 3, 5, 10]
+  seed_auc_tolerance: 0.001
+
+onnx_router:
+  # training/onnx_router.py: bring the D-016 router's routing latency down.
+  # The encoder is exported to ONNX (fp32 and dynamic int8) and run with
+  # onnxruntime on CPU; shorter routing inputs are tried as well. Train rows are
+  # embedded with torch (any faithful encoder will do for training); calibration,
+  # selection and eval rows are embedded with the ONNX encoder that would serve,
+  # so the scores include any drift the export or quantization introduces.
+  run_name: sprout-onnx-v1
+  export_dir: training/cache/onnx/bge-small-en-v1.5
+  opset: 18
+  # Routing input lengths in tokens (the stored embeddings use encoder.max_seq_length).
+  seq_lengths: [128, 256, 512]
+  precisions: [fp32, int8]
+  # One request is served on one thread; bulk encoding may use more.
+  serve_threads: 1
+  bulk_threads: 8
+  bulk_batch_size: 32
+  embeddings_dir: training/cache/embeddings/onnx
+  fidelity_samples: 500
+  latency_samples: 200
+
+live_check:
+  # training/live_check.py: run real eval prompts through the real models on
+  # OpenRouter, grade them with an independent judge, and score the router.
+  # Diagnostic only (D-012); the benchmark harness (V0-M9) is the real number.
+  run_name: live-check-v1
+  n_prompts: 100
+  seed: 7
+  base_url: https://openrouter.ai/api/v1/chat/completions
+  # API key: env var OPENROUTER_API_KEY, falling back to OPEN_ROUTER_JEV; both
+  # may also be set in the repo's .env file.
+  api_key_env: [OPENROUTER_API_KEY, OPEN_ROUTER_JEV]
+  answer_max_tokens: 2048
+  timeout_s: 90
+  concurrency: 4
+  max_retries: 2
+  # Judge: a family other than llama and gpt (D-008 spirit; Q-001 still open
+  # for the benchmark judge — this choice is provisional, for this check only).
+  judge_model: anthropic/claude-haiku-5.5
+  judge_max_tokens: 400
+  # Router artifacts and the quality target whose knobs to use.
+  router_run: sprout-lgbm-v5-seeds-20261130T023400Z
+  router_target: "99%"
+  cache_dir: training/cache/live
+
+jev_eval:
+  # training/jev_eval.py: Jev (System One) as the router vs our classifier vs
+  # both combined, on the same calibration/selection/eval rows. Tier outcomes
+  # come from SPROUT, so only Jev is called — no tier-model answers needed.
+  run_name: jev-eval-v1
+  questions_config: config/base/jev_questions.yaml
+  variants: [generic, models, profiles, profiles_examples]
+  # TypeSafe's endpoint is not public; set it in .env with the key.
+  base_url_env: JEV_BASE_URL
+  api_key_env: JEV_API_KEY
+  auth_header: Authorization
+  auth_prefix: "Bearer "
+  # Cap rows per held-out split to control cost (null = all rows).
+  max_rows_per_split: null
+  concurrency: 8
+  timeout_s: 30
+  max_retries: 2
+  seed: 11
+  # Our classifier to compare against (same splits, same procedure).
+  router_run: sprout-lgbm-v5-seeds-20261130T023400Z
+  # Jev list price used for the cost estimate (USD per 1M input tokens).
+  price_in_per_mtok: 0.042
+  cache_dir: training/cache/jev
+
+calibration:
+  # SPROUT's validation split is divided, deterministically by row id, into
+  # `calibration` (fits the isotonic calibration) and `selection` (chooses the
+  # routing knobs — tau, thresholds, two-step a/b — for each quality target).
+  # Eval only *scores* the chosen knobs, so reported costs are not tuned on eval.
+  # `selection` is exempt from label-noise filtering, like eval.
+  selection_fraction: 0.5
+  method: isotonic
+  ece_bins: 10
+  ece_target: 0.10
+
+routing_eval:
+  # Cumulative-probability routing: pick the cheapest tier t with
+  # P(cheapest sufficient tier <= t) >= tau. Higher tau routes up more often.
+  taus: [0.5, 0.6, 0.7, 0.8, 0.9, 0.95]
+  # Binary head "medium suffices": escalate to `binary_up_tier` when
+  # P(medium suffices) < threshold. Each threshold is also compared with random
+  # escalation at the same escalation rate.
+  binary_base_tier: T2
+  binary_up_tier: T3
+  binary_thresholds: [0.5, 0.6, 0.7, 0.8, 0.9]
+  random_seed: 0
+  # Two-step 3-way routing: T1 if P(small suffices) >= a, else T2 if
+  # P(medium suffices) >= b, else T3. Every (a, b) pair is evaluated and the
+  # cost/quality Pareto frontier is reported.
+  two_step_grid: [0.3, 0.4, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95, 0.99]
+  # Report the cheapest frontier point reaching these fractions of always-T3 quality.
+  quality_targets: [0.95, 0.98, 0.99, 1.0]
+
+output:
+  runs_dir: runs
+  artifacts_dir: artifacts/heads
+  manifest_path: artifacts/manifest.json
