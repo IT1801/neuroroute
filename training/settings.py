@@ -84,6 +84,8 @@ class LgbmCfg(_Strict):
     # Per-head overrides of the tunable values above (training/tune_lgbm.py).
     head_params: dict[str, dict[str, float]]
     n_seeds: int
+    # D-022: append nearest-neighbour outcome features (training/knn.py).
+    use_knn: bool
 
 
 class LgbmTuneCfg(_Strict):
@@ -108,6 +110,41 @@ class OnnxRouterCfg(_Strict):
     latency_samples: int
 
 
+class CeilingCfg(_Strict):
+    run_name: str
+    # Splits the "other models' outcomes" predictor is scored on (fit on train).
+    score_on: list[str]
+    bootstrap_resamples: int
+
+
+class KnnCfg(_Strict):
+    run_name: str
+    # Neighbourhood sizes; each adds mean-outcome features over the top-k train rows.
+    ks: list[int]
+    # Query rows per similarity block (memory: block x n_train floats).
+    chunk_rows: int
+    # Paired bootstrap of the AUC difference vs the baseline router.
+    bootstrap_resamples: int
+    # Feature sets compared; the winner is chosen on `select_on`, never eval.
+    variants: list[str]
+    select_on: str
+
+
+class PostgenCfg(_Strict):
+    run_name: str
+    # Tier whose answer is scored -> the head whose label it predicts.
+    heads: dict[str, str]
+    tail_chars: int
+    embed_max_seq_length: int
+    hedges: list[str]
+    refusals: list[str]
+    final_markers: list[str]
+    self_corrections: list[str]
+    variants: list[str]
+    select_on: str
+    bootstrap_resamples: int
+
+
 class LiveCheckCfg(_Strict):
     run_name: str
     n_prompts: int
@@ -122,6 +159,23 @@ class LiveCheckCfg(_Strict):
     judge_max_tokens: int
     router_run: str
     router_target: str
+    cache_dir: Path
+
+
+class LabelPilotCfg(_Strict):
+    run_name: str
+    n_prompts: int
+    seed: int
+    splits: list[str]
+    min_per_source: int
+    tiers: list[str]
+    require_logprobs: bool
+    concurrency: int
+    max_usd: float
+    judge_price_in_per_mtok: float
+    judge_price_out_per_mtok: float
+    judge_out_tokens_est: int
+    chars_per_token_est: float
     cache_dir: Path
 
 
@@ -178,7 +232,11 @@ class TrainConfig(_Strict):
     lgbm: LgbmCfg
     lgbm_tune: LgbmTuneCfg
     onnx_router: OnnxRouterCfg
+    ceiling: CeilingCfg
+    knn: KnnCfg
+    postgen: PostgenCfg
     live_check: LiveCheckCfg
+    label_pilot: LabelPilotCfg
     jev_eval: JevEvalCfg
     calibration: CalibrationCfg
     routing_eval: RoutingEvalCfg
