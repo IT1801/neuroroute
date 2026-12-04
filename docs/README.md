@@ -20,6 +20,7 @@ Read in this order. Each doc is self-contained but assumes the ones before it.
 | 11 | [Repo Structure](11-repo-structure.md) | Production-grade layout, import rules, and what to build in which wave |
 | 12 | [Dataset Plan](12-dataset-plan.md) | V1 training data: one dataset, where rows and labels come from |
 | 13 | [Model Architecture](13-model-architecture.md) | V1 training: the architecture ladder, head types, calibration, what we report |
+| 14 | [DAG UI](14-dag-ui.md) | Live animated DAG of the request pipeline and training runs; span format, config, weights |
 
 ## Related
 

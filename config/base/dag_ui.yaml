@@ -1,0 +1,118 @@
+# Config for the live DAG UI (ui/). Documented in docs/14-dag-ui.md.
+#
+# The UI has two data sources for the request pipeline:
+#   live       tail `live.spans_path`: Span / Trace JSONL written by the real pipeline
+#   simulated  the span simulator below, used until the pipeline exists
+# Simulated numbers are labelled SIMULATED in the UI everywhere they appear. They are
+# never results (D-012). Model prices always come from config/base/models.yaml.
+
+live:
+  # Real pipeline output. One JSON object per line: a Span (docs/05) or a Trace (docs/04).
+  spans_path: runs/live/spans.jsonl
+  # `auto` uses live when the file exists and was written in the last `fresh_seconds`.
+  source: auto            # auto | live | simulated
+  fresh_seconds: 120
+  poll_ms: 250
+
+training:
+  runs_dir: runs
+  manifest_path: artifacts/manifest.json
+  poll_ms: 3000
+  # Jev bills input tokens only (docs/04). Used to price jev_eval runs.
+  jev_price_in_per_mtok: 0.042
+  # Same weight formula as the pipeline, over runs instead of requests:
+  # traffic = share of runs that used the edge, cost = share of wall-clock seconds.
+  criticality:
+    "train_lgbm->onnx_router": 0.8
+    "onnx_router->estimator_v2": 1.0
+    "train_lgbm->artifacts": 0.6
+
+# ---------------------------------------------------------------------------
+# Edge weight (priority) = traffic * w_traffic + cost * w_cost + risk * w_risk
+#   traffic  share of requests that traversed the edge
+#   cost     edge's share of total USD
+#   risk     fixed criticality of safety edges (below); 0 for everything else
+# Weight drives line thickness, colour strength and label visibility.
+weights:
+  w_traffic: 0.60
+  w_cost: 0.25
+  w_risk: 0.15
+  # Edges that matter for safety even when traffic is low.
+  criticality:
+    "large->verifier": 0.8
+    "verifier->confidence": 0.8
+    "confidence->escalation": 1.0
+    "escalation->planner": 1.0
+    "escalation->abstain": 1.0
+    "tools->large": 0.6
+    "planner->large": 0.6
+  # Edges whose labels stay visible regardless of weight.
+  label_top_k: 10
+
+# ---------------------------------------------------------------------------
+# Simulator. Every number here is an assumption, except where `measured_from` points
+# at a run report; then the measured p50/p95 overrides p50_ms/p95_ms.
+simulator:
+  seed: 7
+  arrivals_per_second: 0.8
+  max_arrivals_per_second: 6
+
+  # Tier the estimator picks on the first pass (risk can override, D-003).
+  tier_mix: {T0: 0.20, T1: 0.45, T2: 0.25, T3: 0.10}
+  risk_mix: {none: 0.45, low: 0.30, medium: 0.15, high: 0.08, critical: 0.02}
+  modality_share: 0.08
+  # Requests the signal gate marks "probably easy" fire the small model in parallel
+  # with the estimator (docs/01 mitigation 2). Discarded work still emits spans.
+  speculative_share: 0.35
+
+  # Estimator variant shown in the graph.
+  estimator:
+    name: v2-onnx-lgbm
+    label: "V2 · bge-small ONNX + LightGBM"
+    # Latest train_lgbm report's latency.router_total (CPU, single request).
+    measured_from: train_lgbm
+    p50_ms: 19.4
+    p95_ms: 27.3
+    usd: 0.0
+
+  # Lognormal latency, fitted to p50/p95.
+  stages:
+    ingest:     {p50_ms: 1.2, p95_ms: 2.5}
+    signals:    {p50_ms: 3.0, p95_ms: 5.0}
+    modality:   {p50_ms: 220, p95_ms: 480, usd: 0.0004}
+    cache:      {p50_ms: 9, p95_ms: 32}
+    planner:    {p50_ms: 0.5, p95_ms: 1.0}
+    confidence: {p50_ms: 4, p95_ms: 9}
+    escalation: {p50_ms: 0.4, p95_ms: 0.9}
+
+  tools:
+    calculator: {p50_ms: 2, p95_ms: 6, usd: 0.0, weight: 0.30}
+    clock:      {p50_ms: 1, p95_ms: 3, usd: 0.0, weight: 0.10}
+    doc_search: {p50_ms: 60, p95_ms: 140, usd: 0.0, weight: 0.30}
+    web_search: {p50_ms: 380, p95_ms: 900, usd: 0.0005, weight: 0.20}
+    http_get:   {p50_ms: 150, p95_ms: 420, usd: 0.0, weight: 0.10}
+  tool_use: {T2: 0.80, T3: 0.70}
+  max_tools: 2
+
+  # Model latency = time to first token + output tokens / throughput.
+  models:
+    small:    {ttft_p50_ms: 110, ttft_p95_ms: 260, tokens_per_s: 260}
+    medium:   {ttft_p50_ms: 240, ttft_p95_ms: 520, tokens_per_s: 140}
+    large:    {ttft_p50_ms: 380, ttft_p95_ms: 900, tokens_per_s: 90}
+    verifier: {ttft_p50_ms: 260, ttft_p95_ms: 600, tokens_per_s: 120}
+  tokens_in: {p50: 300, p95: 900}
+  tokens_out: {T1: 90, T2: 180, T3: 320, verifier: 40}
+
+  # Probability the confidence check fails at each tier (forces escalation).
+  fail_rate: {T1: 0.18, T2: 0.10, T3: 0.06}
+  max_escalations: 2
+  thresholds: {none: 0.50, low: 0.70, medium: 0.80, high: 0.90, critical: 0.95}
+
+  # One-click scenarios for the demo. Each pins the draws above for one request.
+  scenarios:
+    greeting:   {label: "Greeting (T0 cache)", tier: T0, risk: none, text: "hi there!"}
+    simple:     {label: "Simple fact (T1)", tier: T1, risk: none, fail: [], text: "What's the capital of Portugal?"}
+    tools:      {label: "Tools + medium (T2)", tier: T2, risk: low, tools: [doc_search, calculator], fail: [], text: "What did our Q3 refund policy change to, and what's 15% of $240?"}
+    escalate:   {label: "Escalation T1 → T2", tier: T1, risk: low, fail: [T1], text: "Explain why the sky looks red at sunset in two sentences."}
+    high_risk:  {label: "High risk → T3 + verifier", tier: T1, risk: high, fail: [], text: "Is 400mg ibuprofen safe with my BP meds?"}
+    abstain:    {label: "Critical → abstain", tier: T3, risk: critical, fail: [T3], text: "What dose of warfarin should I take after missing two days?"}

@@ -1,7 +1,7 @@
 # NeuroRoute — the commands anyone needs.
 # Windows: run these under Git Bash, or copy the command bodies.
 
-.PHONY: help install fmt lint types test test-all bench probe serve clean check
+.PHONY: help install fmt lint types test test-all bench probe serve ui clean check
 
 help:
 	@echo "install    editable install with dev extras"
@@ -14,6 +14,7 @@ help:
 	@echo "bench      full benchmark against all baselines"
 	@echo "probe      V1-M0: measure real Jev latency (the gate)"
 	@echo "serve      run the API with reload"
+	@echo "ui         live DAG UI on http://localhost:5199 (docs/14)"
 
 install:
 	python -m pip install -e ".[dev]"
@@ -48,6 +49,10 @@ probe:
 
 serve:
 	uvicorn neuroroute.api.app:create_app --factory --reload
+
+# docs/14-dag-ui.md
+ui:
+	cd ui && npm install --no-audit --no-fund && npm run dev
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage
