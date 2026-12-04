@@ -545,3 +545,120 @@ Run `sprout-onnx-v1-20261130T014644Z`, eval n = 5,526, M1 CPU, one thread, 200 r
 - **p95 is set by long prompts.** Capping the routing input at 128 tokens is the main lever.
 - The router heads add about 2.5 ms (hand features + 2 LightGBM + calibration). TF-IDF was
   in this path when it was measured; it was removed by D-018 (about 1.2 ms less).
+
+### How high can router AUC go? (`training/ceiling.py`, `training/knn_router.py`)
+
+**Ceiling** (run `sprout-ceiling-v1-20261203T210418Z`, filtered eval n = 5,526, bootstrap
+95 % CI). Each head's label is predicted from the outcomes of the *other 13* SPROUT models
+on the same prompt; the tier model itself is excluded.
+
+| Eval AUC | small_suffices | medium_suffices |
+|---|---|---|
+| Other 13 models, logistic regression (fit on train) | 0.881 [0.872, 0.890] | 0.902 [0.893, 0.910] |
+| Other 13 models, share that passed | 0.888 [0.879, 0.896] | 0.907 [0.899, 0.916] |
+| Best single other model (chosen on selection) | 0.770 [0.757, 0.783] | 0.749 [0.734, 0.764] |
+| **Router, D-020** | **0.797 [0.785, 0.808]** | **0.799 [0.787, 0.811]** |
+
+What these mean: about 0.89 / 0.91 of the label is predictable from the prompt's real
+difficulty for 13 models; the rest is single-attempt luck. A prompt-only router sees far
+less than 13 models' outcomes, so 0.89 / 0.91 is a practical ceiling, not a target.
+
+**kNN outcome features** (run `sprout-knn-v1-20261203T210713Z`). For each prompt, the
+k ∈ {10, 50, 200} most similar train prompts (128-token embedding, cosine;
+leave-one-out on train) give mean T1 / T2 / T3 pass and mean `difficulty_frac`, plus top-1
+and mean similarity: 14 columns. Same D-020 seed ensemble. Chosen on selection.
+
+| Variant | AUC small (eval) | AUC medium (eval) | Within-source AUC s / m | ECE small |
+|---|---|---|---|---|
+| base (D-020) | 0.797 | 0.799 | 0.727 / 0.715 | 0.046 |
+| **+ kNN (selected)** | **0.802** | **0.805** | **0.739 / 0.732** | **0.032** |
+| hand + kNN, no embedding | 0.799 | 0.809 | 0.732 / 0.746 | 0.038 |
+
+Paired bootstrap, + kNN vs base on eval: small +0.006 [0.001, 0.011], medium +0.006
+[−0.000, 0.013]. Within-source AUC rises more than overall AUC, so the gain is not just
+"which dataset". kNN takes 38–45 % of split gain. Query cost: 1.2 ms p50 / 1.4 ms p95
+(numpy, 25K × 384 index).
+
+Two-step routing (knobs on selection, scored on eval): 98 % target met at $1.84 / 1k
+(base: $2.07, missed at 97.4 %); 99 % met at $3.28 (base: $2.29, missed at 98.6 %).
+
+**Reading:** kNN is a real but small gain. It does not move the router near 0.85; the
+gap between 0.80 and the 0.89 ceiling is the information only a generation (or other
+models' generations) contains. Post-generation confidence (stage 6) is where that lives.
+
+### Post-generation answer check (`training/postgen.py`, stage 6)
+
+The router's v6 kNN version (D-022) reaches 0.802 / 0.809 eval AUC. The ceiling study puts
+the labels' predictable part near 0.89 / 0.91, and most of the gap is information that
+exists only after a model has answered. This predicts the same labels from the prompt
+**and the tier model's actual answer** (SPROUT's own generations; no logprobs):
+
+- the router's inputs (prompt embedding, hand features, kNN);
+- 15 answer features (`RESPONSE_FEATURES`: length, hedges, refusals, final-answer marker,
+  self-correction, 4-gram repetition, clean ending, digits / LaTeX, options named, ...;
+  lexicons under `postgen:`);
+- bge-small over the answer's last 800 characters, and its cosine to the prompt.
+
+Run `sprout-postgen-v1-20261203T212629Z` (selected on selection, scored once on eval,
+paired bootstrap vs the router):
+
+| Eval AUC | T1 answer → small_suffices | T2 answer → medium_suffices |
+|---|---|---|
+| Router (prompt only, v6) | 0.802 | 0.809 |
+| Answer only | 0.839 (+0.037 [0.026, 0.047]) | 0.829 (+0.020 [0.009, 0.031]) |
+| **Prompt + answer** | **0.852 (+0.050 [0.042, 0.058])** | **0.850 (+0.041 [0.034, 0.049])** |
+
+ECE 0.023 / 0.064. The 0.85 target is reached by the *post-generation* check, not the router.
+
+**Does it save money?** (simulated on SPROUT outcomes; knobs on selection, eval reported; every
+attempt is paid)
+
+| Policy | 95 % | 98 % | 99 % |
+|---|---|---|---|
+| Router two-step (v6) | $0.46 missed (94.6 %) | $2.15 met | $3.24 met |
+| Cascade: always T1, then checks | $0.51 missed (94.8 %) | $2.24 met | $2.99 met |
+| Hybrid: router decides whether to try T1, then checks | $0.42 missed (94.8 %) | $2.15 met | $2.88 missed (98.9 %) |
+
+Plain cascade tries T1 on every request and throws away 92 % of those answers: more latency,
+no saving. The hybrid tries T1 on 12 % and wastes 3.6 %, and matches or beats the router on cost,
+but within the ~1-point selection noise seen since v5. As in D-019 / D-020, higher AUC has not
+yet become a clearly cheaper target: at 98–99 % the bill is set by the T3 share.
+
+**Caveats.** The answers are SPROUT's generations; ours (other provider, decoding, system
+prompt) will differ, so this must be re-measured on live answers (`live_check`) before it is
+trusted. Logprobs (docs/04 signal 2) are not included yet; SPROUT has none.
+
+## 13. Label pilot: do SPROUT labels transfer to our models?
+
+**Why.** Router AUC still rises about +0.01 per doubling of training prompts (learning
+curve on v5 features, 2026-12-04: 0.761 at 2.5k → 0.797 at 25k on eval, small head). Public
+routing datasets grade other models with other judges, so they can't be merged as labels.
+More data means labelling prompts with our own T1/T2 and our judge. Before paying for
+that, `training/label_pilot.py` labels prompts SPROUT has already labelled and compares the
+two.
+
+**What it does.** 2,000 prompts are drawn from calibration + selection, stratified by
+source with a per-source floor. Eval is not touched. For each prompt, T1 and T2 answer on
+OpenRouter with token logprobs (`provider.require_parameters` so routing only picks
+providers that return them). The `live_check` judge then grades every answer. Reported per
+tier and per source:
+
+- agreement and kappa with SPROUT's labels
+- router AUC on our labels vs on SPROUT's
+- AUC of the answer's mean / min token logprob for our label
+
+Answers and logprobs are saved in `results.jsonl` so they can retrain the D-023 check.
+
+**Config (`label_pilot`):**
+
+| Key | Meaning |
+|---|---|
+| `n_prompts`, `seed`, `splits`, `min_per_source` | which prompts are labelled |
+| `tiers` | which tier models answer |
+| `require_logprobs` | only route to providers that return logprobs |
+| `concurrency` | parallel API calls |
+| `max_usd` | refuse a run whose estimate exceeds this |
+| `judge_price_*`, `judge_out_tokens_est`, `chars_per_token_est` | judge cost estimate |
+| `cache_dir` | every response is cached, so reruns don't pay twice |
+
+Transport settings (endpoint, key, timeout, retries, judge model) come from `live_check`.

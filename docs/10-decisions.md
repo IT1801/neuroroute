@@ -449,6 +449,76 @@ budget cannot absorb +3 ms. K = 3 is the fallback: it gives most of the AUC gain
 
 ---
 
+## D-021 — The DAG UI animates simulated spans until the pipeline writes real ones
+
+**Date:** 2026-12-03 · **Status:** Accepted
+
+The live DAG UI (`ui/`, [14](14-dag-ui.md)) needs per-edge latency and cost, but no pipeline
+code exists yet. Until it does, a span simulator generates docs/05 `Span`s that follow the
+docs/01 stages and the docs/04 `decide()` rules. Its numbers come from
+`config/base/dag_ui.yaml` and the prices in `models.yaml`. The estimator latency is the
+measured `router_total` of the latest `train_lgbm` run.
+
+The UI reads `runs/live/spans.jsonl` whenever the file is fresh. The real pipeline only has
+to write Span/Trace JSONL there, and the UI changes no code.
+
+**Guard (D-012):** every simulated view says SIMULATED DATA (badge + banner). Nothing from
+simulated mode goes in a report or the submission.
+
+**Reversal condition:** the pipeline writes spans. Then the simulator is only for offline demos.
+
+---
+
+## D-022 — Router adds nearest-neighbour outcome features
+
+**Date:** 2026-12-04 · **Status:** Accepted (2026-12-04). Router run
+`sprout-lgbm-v6-knn-20261203T211201Z`: eval AUC 0.802 / 0.809, ECE 0.029 / 0.070, two-step
+98 % target met at $2.15 / 1k, 99 % met at $3.24; routing p95 30.1 ms on M1, one thread
+(+1.4 ms for kNN, +1.3 ms for heads that now see 14 more columns).
+
+Add 14 kNN outcome features (mean T1/T2/T3 pass and `difficulty_frac` over the 10 / 50 /
+200 most similar train prompts, plus similarities) to the D-020 router. Evidence in
+[13 §12](13-model-architecture.md#how-high-can-router-auc-go-trainingceilingpy-trainingknn_routerpy):
+eval AUC 0.797 → 0.802 (small) and 0.799 → 0.805 (medium), small-head ECE 0.046 → 0.032,
++1.2 ms per request. The ceiling run puts a practical limit near 0.89 / 0.91, so 0.85
+needs more than router features.
+
+Code: `training/knn.py` (index + features), `lgbm.use_knn`, the index saved in the router
+artifact and used by `training/router.py`. Artifacts before v6 load without it.
+
+**Cost:** the train index (25K × 384 float32, ~38 MB) and its outcome table
+ship with the router artifact. Every retrain rebuilds it. New train data changes the
+features of held-out rows.
+
+**Reversal condition:** the benchmark (V0-M9) shows no cost gain, or the gain does not
+hold on real traffic, where neighbours from SPROUT may not be similar.
+
+---
+
+## D-023 — Stage 6 includes a learned post-generation answer check (proposed)
+
+**Date:** 2026-12-04 · **Status:** Proposed. Experiment only (`training/postgen.py`); nothing
+in the pipeline uses it yet.
+
+After a tier model answers, a LightGBM over the router's prompt features plus answer
+features and an answer-tail embedding predicts whether that answer suffices. Run
+`sprout-postgen-v1-20261203T212629Z`: eval AUC 0.852 (T1 answer) / 0.850 (T2 answer)
+against 0.802 / 0.809 for the router on the same labels, +0.050 / +0.041 by paired bootstrap.
+It would be one input to confidence fusion (docs/04), next to logprobs, which it does not yet use.
+
+**Not yet shown:** that it lowers cost. In SPROUT simulation the hybrid policy (router decides
+whether to try T1, the check decides whether to keep the answer) ties the router at the 98 %
+target ($2.15 / 1k). At 99 % it costs $2.88 instead of $3.24 but misses by 0.1 pt
+([13 §12](13-model-architecture.md#post-generation-answer-check-trainingpostgenpy-stage-6)).
+
+**Before accepting:** re-measure on our own live answers (`live_check`, real provider, real
+judge), with logprobs added, because SPROUT's generations are not ours.
+
+**Reversal condition:** on live answers the gain over the router falls inside noise, or the
+benchmark (V0-M9) shows no cost or quality gain from using it in fusion.
+
+---
+
 # Open questions
 
 Each needs an owner and a date. Blockers are marked.
