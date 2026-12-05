@@ -5,3 +5,4 @@ training/cache/
 artifacts/heads/
 runs/
 *.pdf
+.claude/worktrees/
