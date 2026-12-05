@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
-import { Background, Controls, MiniMap, ReactFlow, type Node } from "@xyflow/react";
+import { Background, Controls, ReactFlow, type Node } from "@xyflow/react";
 import { AnimatedEdge, type AnimEdgeType } from "../shared/AnimatedEdge";
 import { AutoFit } from "../shared/AutoFit";
 import { fmtInt, fmtMs, fmtUsd } from "../shared/stats";
 import { pipeline, usePipeline } from "./liveStore";
 import { PipelineNode, type PipelineNodeType } from "./PipelineNode";
-import { EDGES, NODES } from "./topology";
+import { EDGES, NODES, nodeForSpan } from "./topology";
 import { KpiBar } from "./KpiBar";
+import { QueryBar } from "./QueryBar";
 import { SidePanel } from "./SidePanel";
 import { Waterfall } from "./Waterfall";
 
@@ -37,6 +38,18 @@ export function PipelineView() {
   );
   const sel = s.selected;
   const selectedNode = sel?.type === "node" ? sel.id : null;
+
+  // Story-first (D-027): in Live, light up the path the focused request took (the one picked
+  // in the side panel, else the latest finished) and dim everything else.
+  const focus = s.hello?.source === "live" ? (s.selectedReq && s.reqs.get(s.selectedReq)) || s.latestFinished() : undefined;
+  const path = useMemo(() => {
+    if (!focus) return null;
+    const set = new Set<string>(["input"]);
+    for (const sp of focus.spans) set.add(nodeForSpan(sp));
+    if (focus.trace) set.add(focus.trace.final_status === "ok" ? "response" : "abstain");
+    return set;
+  }, [focus, focus?.spans.length, focus?.trace]);
+  const shownNodes = path ? nodes.map((n) => ({ ...n, data: { ...n.data, onPath: path.has(n.id) } })) : nodes;
 
   const edges: AnimEdgeType[] = EDGES.map((e) => {
     const agg = s.edges.get(e.id);
@@ -78,19 +91,19 @@ export function PipelineView() {
         showLabel: (agg?.count ?? 0) > 0 && (topK.has(e.id) || isSel || touchesNode || hover === e.id || e.variant === "back"),
         label,
         highlighted: isSel || touchesNode || hover === e.id,
-        dimmed: selectedNode != null && !touchesNode,
+        dimmed: (selectedNode != null && !touchesNode) || (path != null && !(path.has(e.from) && path.has(e.to))),
         particles: pipeline.particles,
       },
     };
   });
 
   return (
-    <div className="pipeline-layout">
+    <div className="pipeline-layout has-qdock">
       <KpiBar />
       <div className="pipeline-main">
         <div className="canvas">
           <ReactFlow
-            nodes={nodes}
+            nodes={shownNodes}
             edges={edges}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
@@ -119,13 +132,14 @@ export function PipelineView() {
             <Background gap={28} size={1} color="var(--grid)" />
             <Controls showInteractive={false} />
             <AutoFit />
-            <MiniMap pannable zoomable className="minimap" nodeColor="var(--node-mini)" maskColor="var(--minimap-mask)" />
           </ReactFlow>
           <Legend />
         </div>
         <SidePanel />
       </div>
       <Waterfall />
+      {/* Pinned to the bottom of the window (D-027); outside the grid flow. */}
+      <QueryBar />
     </div>
   );
 }

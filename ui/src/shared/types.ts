@@ -95,6 +95,7 @@ export interface PipelineHello {
   models: Record<string, ModelInfo>;
   tools: string[];
   scenarios: { id: string; label: string }[];
+  query: { default_mode: "replay" | "live"; history_max: number };
   arrivals_per_second: number;
   max_arrivals_per_second: number;
 }

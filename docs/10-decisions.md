@@ -717,6 +717,41 @@ Candidate fixes, none of them tested:
 - Offer native tool calling only when a tool is predicted.
 - Retrain the router heads on labels from the live judge.
 
+## D-027 — Query box in the DAG UI, served by a small API
+
+**Status:** accepted 2026-12-06 (user decisions).
+
+**Decision.**
+- **API.** `src/neuroroute/api/app.py` is a FastAPI app (`make serve`) with `POST /v1/ask
+  {text, mode}`. It keeps one runtime per mode loaded, so only the first query in each mode
+  pays the boot cost. Chosen over having the UI server run the CLI for every query.
+- **Error codes.** Replay misses return 422 with a hint to switch to live. Auth errors return
+  401, and config or not-wired errors return 503.
+- **Proxy.** The UI dev server proxies `/v1` to `query.api_url` (`config/base/dag_ui.yaml`).
+- **Query box.** A bar at the top of the pipeline view with a Replay/Live toggle. Replay is the
+  default because live calls are paid.
+- **What a query shows.** It switches the graph to Live, shows the answer card (status, tier
+  path, cost, latency, planner rule and rationale), and keeps a session history.
+- **Source switch.** Both data sources stay. An Auto / Live / Simulated switch in the top bar
+  replaces automatic-only selection, and Auto keeps the old rule.
+- **Minimap.** The React Flow minimap is removed (user request).
+
+**Readability pass (user decisions, 2026-12-06):**
+- **Story-first layout.** A query's card shows the answer next to a numbered "What happened"
+  list in plain English: cache, risk, router odds, decision and why, each answer with model,
+  time and cost, the verifier's verdict, escalation or abstention, and the result.
+  `api/explain.py` builds the list from the Trace only.
+- **Path highlight.** The graph stays below the KPIs. In Live, the focused request's path is
+  lit and the other nodes and edges are dimmed.
+- **Media collapsed.** Modality, OCR, ASR and Keyframes are one **Media** node. Vision answers
+  use the same gpt-4o-mini / gpt-4o models, so they are drawn on the Medium / Large nodes.
+- **Simulation controls** (pause, speed, arrival rate, estimator note) are hidden in Live.
+- **Unchanged by choice:** all 10 KPI tiles, the source badge, edge labels and the timing
+  waterfall.
+- **Query dock.** The query box is pinned to the bottom of the window, highlighted with an
+  accent border and glow. The answer card and History open just above it, like a chat; the
+  card can be closed.
+
 ---
 
 # Open questions

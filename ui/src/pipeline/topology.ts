@@ -28,18 +28,14 @@ export interface PEdgeDef {
 export const NODES: PNodeDef[] = [
   { id: "input", label: "Input", stage: "entry", group: "entry", x: 0, y: 0, blurb: "text · image · video · audio" },
   { id: "ingest", label: "Ingest", stage: "1", group: "stage", x: 240, y: 0, blurb: "normalise → Request" },
-  // Media (stage 1b): Modality detects the type (sniff / ffprobe, media_fetch, image_prep),
-  // then fans out to OCR / Keyframes / ASR, or straight on to Signals (vision route).
-  { id: "modality", label: "Modality", stage: "1b", group: "stage", x: 240, y: -330, blurb: "detect · fetch · prep media" },
-  { id: "keyframes", label: "Keyframes", stage: "1c", group: "stage", x: 480, y: -620, blurb: "video → frames" },
-  { id: "ocr", label: "OCR", stage: "1c", group: "stage", x: 480, y: -470, blurb: "image → text" },
-  { id: "asr", label: "ASR", stage: "1c", group: "stage", x: 480, y: -320, blurb: "speech → text" },
+  // Media (stage 1b), collapsed into one node (user decision 2026-12-06, D-027): type
+  // detection, fetch, OCR, video keyframes and speech-to-text. Vision answers come from the
+  // same gpt-4o-mini / gpt-4o models, so they show on the Medium / Large nodes.
+  { id: "media", label: "Media", stage: "1b", group: "stage", x: 240, y: -260, blurb: "image · audio · video → text" },
   { id: "signals", label: "Signals", stage: "2", group: "stage", x: 480, y: 0, blurb: "length · risk · cache probe" },
   { id: "cache", label: "Reflex cache", stage: "T0", group: "tier0", tier: "T0", x: 740, y: 230, blurb: "cache / template hit" },
   { id: "estimator", label: "Estimator", stage: "3", group: "judge", x: 740, y: 0, blurb: "difficulty · risk · tools" },
   { id: "planner", label: "Planner", stage: "4", group: "stage", x: 1000, y: 0, blurb: "tier → plan DAG + budget" },
-  { id: "vision_large", label: "Vision large", stage: "T3", group: "model", role: "large", tier: "T3", x: 1580, y: -620, blurb: "vision · deliberate" },
-  { id: "vision_medium", label: "Vision medium", stage: "T1–T2", group: "model", role: "medium", tier: "T2", x: 1580, y: -400, blurb: "vision · direct" },
   { id: "small", label: "Small model", stage: "T1", group: "model", role: "small", tier: "T1", x: 1290, y: -210, blurb: "direct answer" },
   { id: "tools", label: "Tools", stage: "5", group: "tools", x: 1290, y: 170, blurb: "parallel prefetch" },
   { id: "medium", label: "Medium model", stage: "T2", group: "model", role: "medium", tier: "T2", x: 1580, y: 60, blurb: "tool-augmented" },
@@ -63,15 +59,8 @@ const e = (from: string, to: string, variant: EdgeVariant = "main", lane?: numbe
 export const EDGES: PEdgeDef[] = [
   e("input", "ingest"),
   e("ingest", "signals"),
-  e("ingest", "modality"),
-  e("modality", "ocr"),
-  e("modality", "keyframes"),
-  e("modality", "asr"),
-  // Vision route: media that needs no extraction goes on to Signals directly.
-  e("modality", "signals"),
-  e("ocr", "signals"),
-  e("asr", "signals"),
-  e("keyframes", "signals"),
+  e("ingest", "media"),
+  e("media", "signals"),
   e("signals", "cache"),
   e("signals", "estimator"),
   e("signals", "small", "spec"),
@@ -80,18 +69,12 @@ export const EDGES: PEdgeDef[] = [
   e("planner", "tools"),
   e("planner", "medium"),
   e("planner", "large"),
-  e("planner", "vision_medium"),
-  e("planner", "vision_large"),
   e("tools", "medium"),
   e("tools", "large"),
-  e("tools", "vision_medium"),
-  e("tools", "vision_large"),
   // The verifier runs at every tier (different family, D-008).
   e("small", "verifier"),
   e("medium", "verifier"),
   e("large", "verifier"),
-  e("vision_medium", "verifier"),
-  e("vision_large", "verifier"),
   // Direct paths stay for drafts a plan does not verify (e.g. real spans without a verifier).
   e("small", "confidence"),
   e("medium", "confidence"),
@@ -114,7 +97,7 @@ const MODEL_NODES = ["vision_large", "vision_medium", "large", "medium", "small"
 const MEDIA_NODES = ["keyframes", "ocr", "asr"];
 
 /** Graph node for a span. The simulator sets meta.node; real spans fall back to kind/name. */
-export function nodeForSpan(s: Span): string {
+function rawNodeForSpan(s: Span): string {
   if (s.meta?.node) return s.meta.node;
   const n = s.name.toLowerCase();
   switch (s.kind) {
@@ -145,7 +128,7 @@ export interface ReqSeen {
 }
 
 /** Predecessors for a span: meta.from when present, else the docs/01 topology. */
-export function fromForSpan(s: Span, node: string, seen: ReqSeen): string[] {
+function rawFromForSpan(s: Span, node: string, seen: ReqSeen): string[] {
   if (s.meta?.from?.length) return s.meta.from;
   const inAttempt = seen.attemptNodes.get(s.attempt) ?? new Set<string>();
   switch (node) {
@@ -158,6 +141,7 @@ export function fromForSpan(s: Span, node: string, seen: ReqSeen): string[] {
     case "asr":
       return ["modality"];
     case "signals": {
+      if (seen.nodes.has("media")) return ["media"]; // collapsed media node (D-027)
       const media = MEDIA_NODES.filter((m) => seen.nodes.has(m));
       if (media.length) return media;
       return [seen.nodes.has("modality") ? "modality" : "ingest"];
@@ -186,4 +170,29 @@ export function fromForSpan(s: Span, node: string, seen: ReqSeen): string[] {
     default:
       return [];
   }
+}
+
+/** Collapsed graph (D-027): media steps -> "media", vision models -> the same-model nodes. */
+const ALIAS: Record<string, string> = {
+  modality: "media",
+  keyframes: "media",
+  ocr: "media",
+  asr: "media",
+  vision_medium: "medium",
+  vision_large: "large",
+};
+const alias = (n: string) => ALIAS[n] ?? n;
+/** Raw node names, so the pre-collapse predecessor rules still apply. */
+const RAW_NODE = new WeakMap<Span, string>();
+
+export function nodeForSpan(s: Span): string {
+  const raw = rawNodeForSpan(s);
+  RAW_NODE.set(s, raw);
+  return alias(raw);
+}
+
+export function fromForSpan(s: Span, node: string, seen: ReqSeen): string[] {
+  const raw = RAW_NODE.get(s) ?? node;
+  const out = rawFromForSpan(s, raw, seen).map(alias);
+  return [...new Set(out)].filter((f) => f !== node);
 }

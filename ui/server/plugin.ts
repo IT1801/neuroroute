@@ -88,6 +88,7 @@ export function neurorouteData(opts: { repoRoot: string }): Plugin {
       models: c.models,
       tools: Object.keys(c.simulator.tools),
       scenarios: Object.entries(c.simulator.scenarios).map(([id, s]) => ({ id, label: s.label })),
+      query: { default_mode: c.query.default_mode, history_max: c.query.history_max },
       arrivals_per_second: sim?.rate ?? c.simulator.arrivals_per_second,
       max_arrivals_per_second: c.simulator.max_arrivals_per_second,
     };

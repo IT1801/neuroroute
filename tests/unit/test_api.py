@@ -1,0 +1,94 @@
+"""POST /v1/ask (D-027): one warm runtime per mode, typed errors mapped to HTTP codes."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+import neuroroute.api.app as api
+from neuroroute.core.contracts.enums import RunMode, Status
+from neuroroute.core.contracts.trace import Response
+from neuroroute.core.errors import ReplayMiss
+
+
+class FakeRuntime:
+    def __init__(self, mode: RunMode) -> None:
+        self.mode = mode
+        self.settings = SimpleNamespace(paths=SimpleNamespace(output=lambda p: f"/out/{p}"))
+        self.cfg = SimpleNamespace(
+            runtime=SimpleNamespace(telemetry=SimpleNamespace(spans_path="runs/live/spans.jsonl"))
+        )
+        self.closed = False
+
+    def new_request(self, text: str) -> str:
+        return text
+
+    async def run_with_trace(self, text: str) -> tuple[Response, Any]:
+        if text == "miss":
+            raise ReplayMiss("replay: no match", retryable=False)
+        resp = Response(
+            request_id="r1",
+            text=f"answer to {text}",
+            status=Status.OK,
+            confidence=1.0,
+            tier_path=["T0"],
+            final_model="t0:template",
+            final_tier="T0",
+            total_ms=1.0,
+            total_usd=0.0,
+            total_tokens=0,
+            escalations=0,
+            degraded=False,
+            trace_id="t1",
+            mode=self.mode,
+        )
+        return resp, SimpleNamespace(tier_choice=None, risk=None)
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.fixture
+def built(monkeypatch: pytest.MonkeyPatch) -> list[FakeRuntime]:
+    made: list[FakeRuntime] = []
+
+    async def fake_build(mode: RunMode) -> FakeRuntime:
+        rt = FakeRuntime(mode)
+        made.append(rt)
+        return rt
+
+    monkeypatch.setattr(api, "build_runtime", fake_build)
+    # The fake trace is not a real Trace; the explanation is covered by the replay check.
+    monkeypatch.setattr(api, "explain", lambda trace: [api.Step(label="Result", text="ok")])
+    return made
+
+
+def test_ask_reuses_one_runtime_per_mode(built: list[FakeRuntime]) -> None:
+    with TestClient(api.create_app()) as c:
+        for _ in range(2):
+            r = c.post("/v1/ask", json={"text": " hi ", "mode": "replay"})
+            assert r.status_code == 200
+            assert r.json()["response"]["text"] == "answer to hi"
+            assert r.json()["steps"][0]["label"] == "Result"
+        assert c.post("/v1/ask", json={"text": "hi", "mode": "live"}).status_code == 200
+    assert [rt.mode for rt in built] == [RunMode.REPLAY, RunMode.LIVE]
+    assert all(rt.closed for rt in built)  # closed on shutdown
+
+
+def test_default_mode_is_replay(built: list[FakeRuntime]) -> None:
+    with TestClient(api.create_app()) as c:
+        assert c.post("/v1/ask", json={"text": "hi"}).json()["response"]["mode"] == "replay"
+
+
+def test_replay_miss_is_422_with_hint(built: list[FakeRuntime]) -> None:
+    with TestClient(api.create_app()) as c:
+        r = c.post("/v1/ask", json={"text": "miss", "mode": "replay"})
+    assert r.status_code == 422 and "Switch to live" in r.json()["detail"]
+
+
+def test_empty_text_rejected(built: list[FakeRuntime]) -> None:
+    with TestClient(api.create_app()) as c:
+        assert c.post("/v1/ask", json={"text": ""}).status_code == 422

@@ -1,0 +1,203 @@
+import { useState } from "react";
+import { fmtMs, fmtUsd } from "../shared/stats";
+import { pipeline, usePipeline } from "./liveStore";
+
+// POST /v1/ask on the NeuroRoute API (src/neuroroute/api/app.py), proxied by the dev
+// server (config/base/dag_ui.yaml `query.api_url`). User decision 2026-12-06 (D-027).
+
+type Mode = "replay" | "live";
+
+interface AskResult {
+  response: {
+    request_id: string;
+    text: string;
+    status: string;
+    tier_path: string[];
+    final_model: string;
+    total_ms: number;
+    total_usd: number;
+    escalations: number;
+    degraded: boolean;
+    mode: Mode;
+    latency_estimated: boolean;
+    verifier_reasons: string[];
+  };
+  tier_choice: { tier: string; rule: number; rationale: string; prefetch: string[] } | null;
+  risk: string | null;
+  steps: { label: string; text: string; detail: string | null; tone: "ok" | "info" | "warn" | "bad" }[];
+}
+
+interface Entry {
+  id: number;
+  query: string;
+  mode: Mode;
+  result?: AskResult;
+  error?: string;
+}
+
+let nextId = 1;
+
+export function QueryBar() {
+  const s = usePipeline();
+  const cfg = s.hello?.query;
+  const [text, setText] = useState("");
+  const [mode, setMode] = useState<Mode | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<Entry[]>([]);
+  const [shown, setShown] = useState<number | null>(null);
+  const [showHistory, setShowHistory] = useState(false);
+  const activeMode: Mode = mode ?? cfg?.default_mode ?? "replay";
+  const entry = history.find((e) => e.id === shown);
+
+  // Showing an entry also focuses its request in the graph (path highlight, D-027).
+  function show(e: Entry) {
+    setShown(e.id);
+    if (e.result) pipeline.selectReq(e.result.response.request_id);
+  }
+
+  async function run() {
+    const q = text.trim();
+    if (!q || busy) return;
+    setBusy(true);
+    pipeline.connect("live"); // watch this query's spans arrive
+    const e: Entry = { id: nextId++, query: q, mode: activeMode };
+    try {
+      const r = await fetch("/v1/ask", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: q, mode: activeMode }),
+      });
+      if (r.ok) e.result = (await r.json()) as AskResult;
+      else {
+        const body = await r.json().catch(() => null);
+        e.error =
+          body?.detail ?? (r.status >= 500 ? "NeuroRoute API is not running. Start it with `make serve`." : `HTTP ${r.status}`);
+      }
+    } catch {
+      e.error = "NeuroRoute API is not reachable. Start it with `make serve`.";
+    }
+    setHistory((h) => [e, ...h].slice(0, cfg?.history_max ?? 20));
+    show(e);
+    setBusy(false);
+  }
+
+  return (
+    <div className="qdock">
+      <div className="qdock-inner">
+        {showHistory && history.length > 0 && (
+          <ul className="qb-history">
+            {history.map((h) => (
+              <li key={h.id}>
+                <button className={h.id === shown ? "on" : ""} onClick={() => show(h)}>
+                  <span className={`qb-dot ${h.error ? "err" : h.result?.response.status ?? ""}`} />
+                  <span className="qb-h-q">{h.query}</span>
+                  <span className="qb-h-meta">
+                    {h.mode} · {h.error ? "error" : `${h.result!.response.tier_path.join("→")} · ${fmtUsd(h.result!.response.total_usd)}`}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {entry && <ResultCard entry={entry} onClose={() => setShown(null)} />}
+
+        <div className="qb-bar">
+          <span className="qb-label">
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+              <circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
+              <path d="M20 20l-4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+            </svg>
+            Ask NeuroRoute
+          </span>
+          <input
+            className="qb-input"
+            value={text}
+            placeholder={activeMode === "replay" ? "Ask a question (replay: SPROUT prompts, greetings, cached)" : "Ask anything (live: paid model calls)"}
+            onChange={(ev) => setText(ev.target.value)}
+            onKeyDown={(ev) => ev.key === "Enter" && run()}
+            disabled={busy}
+            aria-label="Query"
+          />
+          <div className="seg" role="radiogroup" aria-label="Query mode">
+            {(["replay", "live"] as const).map((m) => (
+              <button key={m} role="radio" aria-checked={activeMode === m} className={activeMode === m ? "on" : ""} onClick={() => setMode(m)}>
+                {m === "replay" ? "Replay (free)" : "Live ($)"}
+              </button>
+            ))}
+          </div>
+          <button className="qb-run" onClick={run} disabled={busy || !text.trim()}>
+            {busy ? "Running…" : "Run"}
+          </button>
+          <button className="qb-hist-btn" onClick={() => setShowHistory((v) => !v)} disabled={!history.length} aria-expanded={showHistory}>
+            History ({history.length})
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ResultCard({ entry, onClose }: { entry: Entry; onClose: () => void }) {
+  const head = (
+    <div className="qb-res-head">
+      <b className="qb-q">{entry.query}</b>
+      <button className="qb-close" onClick={onClose} aria-label="Close">
+        ×
+      </button>
+    </div>
+  );
+  if (entry.error)
+    return (
+      <div className="qb-result qb-error">
+        {head}
+        <div>{entry.error}</div>
+      </div>
+    );
+  const r = entry.result!.response;
+  return (
+    <div className="qb-result">
+      {head}
+      <div className="qb-story">
+        <div className="qb-answer-box">
+          <div className="qb-sec">
+            Answer
+            <span className={`qb-status ${r.status}`}>{r.status.replace("_", " ")}</span>
+            <span className="qb-mode">{r.mode === "replay" ? "REPLAY · stored answers, estimated latency" : "LIVE"}</span>
+          </div>
+          <div className="qb-answer">{r.text || <i>(empty answer)</i>}</div>
+          <div className="qb-summary">
+            <span>
+              {r.tier_path.map((t, i) => (
+                <span key={i}>
+                  {i > 0 && " → "}
+                  <i className="qb-tier" style={{ background: `var(--tier-${t})` }} />
+                  {t}
+                </span>
+              ))}
+            </span>
+            <span>{fmtUsd(r.total_usd)}</span>
+            <span>
+              {fmtMs(r.total_ms)}
+              {r.latency_estimated && " (est.)"}
+            </span>
+          </div>
+        </div>
+        <div className="qb-steps-box">
+          <div className="qb-sec">What happened</div>
+          <ol className="qb-steps">
+            {entry.result!.steps.map((st, i) => (
+              <li key={i} className={`tone-${st.tone}`} title={st.detail ?? undefined}>
+                <span className="qb-step-label">{st.label}</span>
+                <span className="qb-step-text">
+                  {st.text}
+                  {st.detail && <span className="qb-step-detail">{st.detail}</span>}
+                </span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+    </div>
+  );
+}

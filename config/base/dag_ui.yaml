@@ -14,6 +14,14 @@ live:
   fresh_seconds: 120
   poll_ms: 250
 
+# Query box in the pipeline view (user decision 2026-12-06, D-027). The UI dev server
+# proxies /v1 to the NeuroRoute API (`make serve`), which runs the real pipeline and writes
+# spans to `live.spans_path`. Replay is the default mode: it is free; live calls are paid.
+query:
+  api_url: http://127.0.0.1:8000
+  default_mode: replay    # replay | live
+  history_max: 20
+
 training:
   runs_dir: runs
   manifest_path: artifacts/manifest.json

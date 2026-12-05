@@ -27,8 +27,6 @@
   --edge-track: rgba(11, 11, 11, 0.07);
   --edge-color: #8f96a3;
   --particle-core: #ffffff;
-  --node-mini: #c9cdd6;
-  --minimap-mask: rgba(244, 245, 247, 0.7);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 6px 20px rgba(0, 0, 0, 0.06);
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -62,8 +60,6 @@
     --edge-track: rgba(255, 255, 255, 0.05);
     --edge-color: #6c7380;
     --particle-core: #0b0c0f;
-    --node-mini: #353a45;
-    --minimap-mask: rgba(11, 12, 15, 0.7);
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.35);
   }
 }
@@ -95,8 +91,6 @@
   --edge-track: rgba(255, 255, 255, 0.05);
   --edge-color: #6c7380;
   --particle-core: #0b0c0f;
-  --node-mini: #353a45;
-  --minimap-mask: rgba(11, 12, 15, 0.7);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px rgba(0, 0, 0, 0.35);
 }
 
@@ -314,6 +308,9 @@ code,
 .pipeline-layout,
 .training-layout {
   display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.pipeline-layout {
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100%;
   gap: 10px;
@@ -734,11 +731,6 @@ code,
 }
 .lg-note {
   color: var(--ink-3);
-}
-.minimap {
-  background: var(--surface-2) !important;
-  border: 1px solid var(--border);
-  border-radius: 8px;
 }
 .react-flow__controls button {
   background: var(--surface-2);
@@ -1271,7 +1263,6 @@ code,
 }
 
 @media (max-width: 700px) {
-  .minimap,
   .lg-note {
     display: none;
   }
@@ -1292,4 +1283,351 @@ code,
   .wf-axis {
     margin-right: 64px;
   }
+}
+
+/* ---------------------------------------------------------------- query bar (D-027) */
+.seg {
+  display: inline-flex;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.seg button {
+  background: transparent;
+  border: 0;
+  padding: 5px 10px;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.seg button + button {
+  border-left: 1px solid var(--border);
+}
+.seg button.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.qb-input {
+  flex: 1 1 320px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+}
+.qb-input:focus {
+  outline: 2px solid var(--accent-soft);
+  border-color: var(--accent);
+}
+.qb-run,
+.qb-hist-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.qb-run {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+.qb-run:disabled,
+.qb-hist-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.qb-history {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  max-height: 160px;
+  overflow: auto;
+}
+.qb-history button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  background: transparent;
+  border: 0;
+  padding: 4px 6px;
+  border-radius: 6px;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.qb-history button.on,
+.qb-history button:hover {
+  background: var(--accent-soft);
+}
+.qb-h-q {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qb-h-meta {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+.qb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  flex: none;
+}
+.qb-dot.ok {
+  background: var(--status-good, #3fb950);
+}
+.qb-dot.err,
+.qb-dot.abstained {
+  background: var(--status-critical);
+}
+.qb-result {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.qb-error {
+  border-color: var(--status-critical);
+}
+.qb-res-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qb-close {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.qb-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12px;
+  color: var(--ink-2, inherit);
+  align-items: center;
+}
+.qb-status {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.qb-status.abstained,
+.qb-status.error {
+  background: var(--status-critical);
+  color: #fff;
+}
+.qb-tier {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 4px;
+}
+.qb-mode {
+  color: var(--ink-3);
+}
+.qb-why {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.qb-answer {
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* Story-first path highlight (D-027) */
+.pnode.is-off-path {
+  opacity: 0.28;
+  filter: grayscale(0.6);
+}
+.pnode.is-on-path {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+/* What happened (D-027) */
+.qb-q {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qb-story {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 16px;
+}
+@media (max-width: 1000px) {
+  .qb-story {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.qb-answer-box,
+.qb-steps-box {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  min-width: 0;
+}
+.qb-sec {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.qb-sec .qb-status,
+.qb-sec .qb-mode {
+  text-transform: none;
+  letter-spacing: 0;
+}
+.qb-summary {
+  display: flex;
+  gap: 14px;
+  font-size: 12px;
+}
+.qb-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow: auto;
+}
+.qb-steps li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 22px 96px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.qb-steps li::before {
+  content: counter(step);
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.qb-steps li.tone-ok::before {
+  background: rgba(46, 160, 67, 0.16);
+  color: #2ea043;
+}
+.qb-steps li.tone-warn::before {
+  background: rgba(210, 153, 34, 0.18);
+  color: #c58a12;
+}
+.qb-steps li.tone-bad::before {
+  background: var(--status-critical);
+  color: #fff;
+}
+.qb-step-label {
+  font-weight: 600;
+}
+.qb-step-detail {
+  display: block;
+  font-size: 11px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Query dock pinned to the bottom (D-027): card + history open above the bar. */
+:root {
+  --qdock-h: 84px;
+}
+.pipeline-layout.has-qdock {
+  padding-bottom: calc(var(--qdock-h) + 10px);
+}
+.qdock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  padding: 0 10px 10px;
+  pointer-events: none;
+}
+.qdock-inner {
+  max-width: 1400px;
+  margin: 0 auto;
+  display: grid;
+  gap: 8px;
+  pointer-events: auto;
+}
+.qdock .qb-result,
+.qdock .qb-history {
+  background: var(--surface-1);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.18);
+  max-height: 45vh;
+  overflow: auto;
+}
+.qb-bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 2px solid var(--accent);
+  background: var(--surface-1);
+  box-shadow:
+    0 0 0 4px var(--accent-soft),
+    0 0 24px var(--accent-soft),
+    0 -6px 24px rgba(0, 0, 0, 0.12);
+}
+.qb-label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.qb-bar .qb-input {
+  flex: 1 1 360px;
+  font-size: 15px;
+  padding: 10px 14px;
+}
+.qb-bar .qb-run {
+  padding: 9px 20px;
+  font-size: 14px;
 }

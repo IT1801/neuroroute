@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
-import { usePipeline } from "./pipeline/liveStore";
+import { pipeline, usePipeline } from "./pipeline/liveStore";
 import { PipelineView } from "./pipeline/PipelineView";
 import { TrainingView } from "./training/TrainingView";
 
@@ -38,6 +38,26 @@ function SourceBadge() {
   );
 }
 
+// Simulated / Live / Auto switch (user decision 2026-12-06, D-027). Auto = config
+// `live.source`: live if spans were written in the last `fresh_seconds`, else simulated.
+function SourceSwitch() {
+  const s = usePipeline();
+  const opts = [
+    ["auto", "Auto"],
+    ["live", "Live"],
+    ["simulated", "Simulated"],
+  ] as const;
+  return (
+    <div className="seg" role="radiogroup" aria-label="Pipeline data source">
+      {opts.map(([v, label]) => (
+        <button key={v} role="radio" aria-checked={s.source === v} className={s.source === v ? "on" : ""} onClick={() => pipeline.connect(v)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function App() {
   const [tab, setTab] = useState<Tab>(() => readStored<Tab>("nr.tab", "pipeline"));
   const [theme, setTheme] = useState<Theme>(() => readStored<Theme>("nr.theme", "dark"));
@@ -72,6 +92,7 @@ export function App() {
           </button>
         </nav>
         <div className="topbar-right">
+          {tab === "pipeline" && <SourceSwitch />}
           {tab === "pipeline" && <SourceBadge />}
           <select className="theme-select" value={theme} onChange={(e) => setTheme(e.target.value as Theme)} aria-label="Theme">
             <option value="dark">Dark</option>
@@ -83,7 +104,7 @@ export function App() {
       {tab === "pipeline" && s.hello?.source === "simulated" && (
         <div className="sim-banner">
           Simulated spans: {s.hello.reason}. Latency and cost come from config/base/dag_ui.yaml and models.yaml, so they are
-          not results. When the pipeline writes spans, this switches to live.
+          not results. Run a query above, or pick Live, to see the real pipeline.
         </div>
       )}
       <main className="view">

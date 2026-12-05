@@ -21,6 +21,10 @@ function Controls() {
     void fetch(`/api/sim/rate?value=${v}`, { method: "POST" });
   };
 
+  // Pause, speed, arrivals and the estimator note only matter for the simulation; they are
+  // hidden in Live (user decision 2026-12-06, D-027).
+  if (!sim) return null;
+
   return (
     <div className="card controls">
       <div className="ctl-row">
@@ -35,7 +39,7 @@ function Controls() {
           ))}
         </div>
       </div>
-      {sim && (
+      {(
         <>
           <label className="ctl-label">
             Arrivals <b>{shownRate.toFixed(1)} req/s</b>

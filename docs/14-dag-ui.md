@@ -86,8 +86,43 @@ animates along its path and the node metrics count up to that run's values.
 | live | `live.spans_path` exists and was written within `fresh_seconds` | ● LIVE |
 | simulated | otherwise (D-021) | SIMULATED DATA + banner |
 
-To force a mode, set `live.source` in `config/base/dag_ui.yaml` or open
-`/api/stream/pipeline?source=live|simulated`.
+Pick the mode with the **Auto / Live / Simulated** switch in the top bar. Auto uses the rule
+above, checked when the stream connects. `live.source` in `config/base/dag_ui.yaml` sets the
+default, and `/api/stream/pipeline?source=live|simulated` forces a mode.
+
+## Query box (D-027)
+
+A highlighted bar pinned to the bottom of the window runs one query through the real
+pipeline. Its answer card and History open just above it:
+1. The UI dev server proxies `POST /v1/ask` to the NeuroRoute API at `query.api_url`.
+2. The API runs the same runtime as the CLI and writes spans to `live.spans_path`.
+3. Submitting a query switches the view to Live, so the query's spans animate on the graph.
+
+**Modes:** Replay (free; answers only SPROUT prompts, greetings and cached questions) or
+Live (paid model calls). The default is `query.default_mode`.
+
+**Result card:** answer, status, tier path, final model, cost, latency (marked when
+estimated), risk, escalations, the planner rule and its rationale, and the verifier's
+reasons.
+
+**History:** the session's last `query.history_max` queries; click one to show it again.
+
+**What happened:** a numbered, plain-English list of the steps the request went through,
+built by `src/neuroroute/api/explain.py` from the Trace. In Live, the graph lights up the
+focused request's path and dims the rest. Clicking a history entry or a side-panel request
+changes the focus. The simulation controls appear only in Simulated.
+
+**Media node:** Modality, OCR, ASR and Keyframes are drawn as one Media node. Vision answers
+appear on the Medium / Large nodes, which run the same models.
+
+Run both processes:
+
+```bash
+make serve   # NeuroRoute API on :8000 (keeps the router and encoder loaded)
+make ui      # UI on :5199
+```
+
+If the API is not running, the result card says so.
 
 ### What the real pipeline must write
 
@@ -136,6 +171,7 @@ Weight sets line thickness and opacity, and decides which labels stay visible (t
 | Key | Meaning |
 |---|---|
 | `live.spans_path`, `live.source`, `live.fresh_seconds`, `live.poll_ms` | live tail settings ; CLI/demo requests write here, benchmark runs write to their own `runs/bench-*/spans.jsonl` |
+| `query.api_url`, `query.default_mode`, `query.history_max` | query box: API the dev server proxies `/v1` to, default Replay/Live mode, history length (D-027) |
 | `training.runs_dir`, `training.manifest_path`, `training.poll_ms` | training scan |
 | `training.jev_price_in_per_mtok` | prices jev_eval input tokens |
 | `training.criticality` | criticality per training edge |

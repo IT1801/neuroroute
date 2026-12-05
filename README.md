@@ -176,8 +176,10 @@ heads, alongside outcome labels derived by replaying every tier offline.
     [--mode live|replay]`.
 - **Benchmark harness** (`bench/`): replay and live modes, 4 baselines, bootstrap CIs, charts
   and a judge spot-check sheet ([docs/08](docs/08-benchmark-plan.md)).
-- **Live DAG UI** (`ui/`, `make ui`): an animated view of the request pipeline and training
-  runs ([docs/14](docs/14-dag-ui.md)).
+- **Live DAG UI** (`ui/`, `make serve` + `make ui`): an animated view of the request pipeline
+  and training runs ([docs/14](docs/14-dag-ui.md)).
+  - Its query box runs real queries, in free replay or paid live mode.
+  - It has a Simulated / Live switch.
 - **Live benchmark run** (results below). Still pending: a live run of the vision path.
 
 ## Results so far

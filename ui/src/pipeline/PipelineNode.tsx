@@ -5,7 +5,8 @@ import { fmtMs, fmtUsd } from "../shared/stats";
 import { pipeline } from "./liveStore";
 import type { PNodeDef } from "./topology";
 
-export type PipelineNodeType = Node<{ def: PNodeDef }, "pnode">;
+/** onPath: true = on the focused request's path, false = dimmed, undefined = no focus (D-027). */
+export type PipelineNodeType = Node<{ def: PNodeDef; onPath?: boolean }, "pnode">;
 
 const FLASH_WINDOW = 900;
 
@@ -51,7 +52,7 @@ function PipelineNodeImpl({ data, selected }: NodeProps<PipelineNodeType>) {
 
   return (
     <div
-      className={`pnode group-${def.group}${tierCls}${selected ? " is-selected" : ""}${flash ? " is-flash" : ""}`}
+      className={`pnode group-${def.group}${tierCls}${selected ? " is-selected" : ""}${flash ? " is-flash" : ""}${data.onPath === false ? " is-off-path" : ""}${data.onPath ? " is-on-path" : ""}`}
       style={
         flash
           ? {

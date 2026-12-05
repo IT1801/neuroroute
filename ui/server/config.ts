@@ -74,6 +74,7 @@ export interface SimConfig {
 
 export interface DagUiConfig {
   live: { spans_path: string; source: "auto" | "live" | "simulated"; fresh_seconds: number; poll_ms: number };
+  query: { api_url: string; default_mode: "replay" | "live"; history_max: number };
   training: {
     runs_dir: string;
     manifest_path: string;
@@ -162,6 +163,7 @@ export function loadConfig(repoRoot: string): DagUiConfig {
 
   return {
     live: ui.live,
+    query: ui.query,
     training: ui.training,
     weights: ui.weights,
     simulator: sim,
