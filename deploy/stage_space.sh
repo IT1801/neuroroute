@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Stage everything the Docker image needs into deploy/space/ (D-028, docs/15-deployment.md).
-# Then: docker build deploy/space   (local test)
-#   or: hf upload <user>/<space> deploy/space . --repo-type space   (Hugging Face Space)
+# Stage everything the Docker image needs into deploy/space/ (D-028, D-029, docs/15-deployment.md).
+# Then: docker build deploy/space                         (local test)
+#   or: gcloud run deploy neuroroute --source deploy/space ...   (Google Cloud Run, see docs/15)
 #
 # The staged folder = tracked repo files + the large local files git does not hold:
 #   the trained router artifact, the replay extract, and the training run reports.
@@ -34,22 +34,13 @@ for d in runs/*/; do
   [ -f "$d/report.json" ] && mkdir -p "$OUT/deploy/runs/$name" && cp "$d/report.json" "$OUT/deploy/runs/$name/"
 done
 
-# 5. Space card: Hugging Face reads this front matter from README.md.
-{
-  cat <<'CARD'
----
-title: NeuroRoute
-emoji: 🧭
-colorFrom: indigo
-colorTo: green
-sdk: docker
-app_port: 7860
-pinned: false
----
-
-CARD
-  cat README.md
-} > "$OUT/README.md"
+# 5. Upload filter for `gcloud run deploy --source`. Without this file gcloud falls back to
+#    .gitignore, which ignores the router, the replay extract and runs/ -- exactly the files
+#    staged above. The Docker build itself still applies .dockerignore.
+cat > "$OUT/.gcloudignore" <<'IGNORE'
+.gcloudignore
+.git
+IGNORE
 
 du -sh "$OUT"
 echo "staged in $OUT"

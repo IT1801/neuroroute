@@ -774,6 +774,32 @@ Candidate fixes, none of them tested:
 - **Packaging:** `faster-whisper` is declared as the `media` extra (it was used but
   undeclared). The image installs `tesseract-ocr` and `ffmpeg` and bakes in Whisper `base`.
 
+## D-029 — Deployment host: Google Cloud Run (amends D-028)
+
+**Status:** accepted 2026-12-06 (user decisions). Guide: [15](15-deployment.md).
+
+**Why.** Around July 2026 Hugging Face started requiring a paid plan (PRO) to create Docker
+and Gradio Spaces on personal accounts. Only Static Spaces stay free, and they cannot run
+the API. That removed D-028's host. Everything else in D-028 stands: one container, streams
+in the API, passcode-gated live mode, the replay extract.
+
+**Decision.**
+- **Host:** Google Cloud Run, region `asia-south1`, public (`--allow-unauthenticated`).
+  Alternatives considered: HF PRO ($9/month), the local container behind a Cloudflare tunnel
+  (only up while the Mac is), and an Oracle Always Free VM (more setup, arm64 build).
+- **Build:** `gcloud run deploy --source deploy/space` builds amd64 with Cloud Build. The
+  local image on Apple Silicon is arm64 and cannot run on Cloud Run.
+- **Sizing:** 2 GiB, 1 vCPU, 0 to 1 instances. Measured: ~54 MB idle, ~430 MB after a replay
+  query. One instance at most keeps the in-memory rate limit and the live span file in one
+  place. Scale to zero accepts a cold start of a few seconds.
+- **Secrets:** `OPENROUTER_API_KEY` and `NEUROROUTE_LIVE_PASSCODE` live in Secret Manager and
+  are mounted as env vars, not set as plain env vars.
+- **Streams:** request timeout 3600 s. The UI's EventSource reconnects when Cloud Run cuts a
+  stream, and the server re-sends `hello`.
+- **Staging:** `deploy/stage_space.sh` writes `.gcloudignore` (so the upload does not
+  inherit `.gitignore`, which ignores the router and replay data) and no longer writes the
+  HF Space card.
+
 ---
 
 # Open questions
