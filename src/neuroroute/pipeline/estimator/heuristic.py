@@ -21,8 +21,10 @@ Contract (both detectors):
   degraded and degraded_reasons). `predict` returns the agreed dict; `predict_detailed`
   returns the same plus degraded and degraded_reasons. The orchestrator copies the
   reasons into ComplexityVerdict.degraded_reasons.
-- One span per call: kind=estimator, meta.node="estimator", meta.detector=risk|tools,
-  with the matched terms, similarities and degraded reasons for the trace.
+- One span per call: kind=estimator, name "risk" | "tool_predictor", meta.node="estimator",
+  meta.detector=risk|tools, with the matched terms, similarities and degraded reasons.
+  `emits_span = True` tells the orchestrator's estimator stage not to add a wrapper span
+  (it sets the span's DAG edge through ctx.span_defaults instead).
 - `embedding` (optional): the orchestrator's `QueryEmbedding` from the shared encoder
   (embed once, Q-A2-11). When given, the detector does not encode; its `.vector` is used.
 - Latency: one encoder forward pass (CPU), or none with `embedding`, plus sub-millisecond
@@ -175,6 +177,7 @@ class HeuristicRiskAssessor:
     """Risk = highest level among domains raised by a keyword hit or by nearest examples."""
 
     name: ClassVar[str] = "heuristic-v0"
+    emits_span: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -203,7 +206,7 @@ class HeuristicRiskAssessor:
         self, text: str, ctx: Context, embedding: QueryEmbedding | None = None
     ) -> RiskAssessment:
         meta: dict[str, Any] = {"node": SPAN_NODE, "detector": "risk"}
-        async with ctx.span(SpanKind.ESTIMATOR, "risk_assessor", meta=meta) as span:
+        async with ctx.span(SpanKind.ESTIMATOR, "risk", meta=meta) as span:
             lex = self._lex.match_risk(text)
             vec, err = await _embed_or_reason(
                 self._enc, self._index, self._index_error, text, embedding
@@ -287,6 +290,7 @@ class HeuristicToolPredictor:
     """P(tool needed) per tool, independently (multi-label): max(rule, nearest examples)."""
 
     name: ClassVar[str] = "heuristic-v0"
+    emits_span: ClassVar[bool] = True
 
     def __init__(
         self,

@@ -226,7 +226,11 @@ approved by the user on 2026-12-05. `pipeline.factory` is `neuroroute.runtime:be
 config-level override (every tier `max_escalations: 0`); both NeuroRoute policies run with
 the T0 answer cache off (a cached answer has no stored SPROUT score and would flatter cost).
 In REPLAY the NeuroRoute verifier is a stand-in that reads SPROUT's judge score, so its
-escalation numbers are an upper bound, not a result (the report says so).
+escalation numbers are an upper bound, not a result (the report says so). The pipeline caps
+stored output tokens at the same 2048 as the baselines (runtime.yaml
+`replay.max_output_tokens`), and its capped answers are counted in the report note. The
+pipeline writes its spans and traces to `<run_dir>/spans.jsonl`, never to the live UI file
+(user decisions 2026-12-05).
 
 ### What runs
 

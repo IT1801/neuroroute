@@ -10,7 +10,7 @@ from neuroroute.core.contracts.decision import Attempt
 from neuroroute.core.contracts.enums import LatencySource, Status, Tier
 from neuroroute.core.contracts.plan import TierChoice
 from neuroroute.core.contracts.request import Request
-from neuroroute.core.contracts.signals import GateResult
+from neuroroute.core.contracts.signals import GateResult, Signals
 from neuroroute.core.contracts.trace import Response, Trace
 from neuroroute.core.contracts.verdict import ComplexityVerdict
 from neuroroute.core.ids import trace_id
@@ -37,6 +37,7 @@ def finish(
     gate: GateResult | None,
     verdict: ComplexityVerdict | None,
     choice: TierChoice | None,
+    signals: Signals | None = None,
 ) -> tuple[Response, Trace]:
     estimated = any(
         s.meta.get("latency_source") == LatencySource.ESTIMATED.value for s in ctx.spans
@@ -68,6 +69,9 @@ def finish(
         ],
         mode=ctx.mode,
         latency_estimated=estimated,
+        replay_tokens_capped=sum(
+            1 for s in ctx.spans if (s.meta.get("replay") or {}).get("tokens_capped")
+        ),
     )
     trace = Trace(
         trace_id=tid,
@@ -82,6 +86,7 @@ def finish(
         latency_estimated=estimated,
         request=request,
         gate=gate,
+        signals=signals,
         verdict=verdict,
         tier_choice=choice,
         attempts=attempts,

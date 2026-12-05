@@ -205,12 +205,14 @@ unrecorded, our cost numbers are understated and the claim is wrong.
 | runtime.yaml | `openrouter.{base_url,api_key_env,dotenv_file,connect_timeout_ms}` | LIVE provider; key from the first set env var, else the same names in `.env` |
 | runtime.yaml | `cassette.{dir,env_var}` | record/replay of HTTP calls (`NEUROROUTE_CASSETTE=record|replay|off`) |
 | runtime.yaml | `replay.{sprout_dir,file_glob,match_strip_outer_whitespace}` | REPLAY answer source and prompt matching |
+| runtime.yaml | `wiring.signal_extractor` | Agent 2's SignalExtractor (user decision 2026-12-05): runs on every request after ingest; output in `Trace.signals` and compact on the `signals` span (`risk_lexicon_hits`, `language`, `length_band`, `flags`, `template`); never used for routing. null = bare `signals` span |
+| runtime.yaml | `replay.max_output_tokens` | REPLAY: stored output tokens counted for cost and ESTIMATED latency are capped here (2048, same as the bench baselines' `live.answer_max_tokens`, kept equal by a test); text unchanged; capped calls in span `meta.replay.tokens_capped` and `Response.replay_tokens_capped` |
 | runtime.yaml | `replay.run_tools` | free local tools that still run in REPLAY (span `meta.replay_answer_ignores_tool=true`); others, e.g. web_search, are skipped |
 | runtime.yaml | `estimator.run_id` | the router's source run; must equal router.json `source_run_id` |
 | runtime.yaml | `estimator.router_dir` | neutral router artifact dir (training/export_router.py), under `paths.data_root`; env `NEUROROUTE_ROUTER_DIR` wins |
 | runtime.yaml | `estimator.threads` | onnxruntime intra-op and LightGBM predict threads per routing call; changes latency only, never outputs |
 | runtime.yaml | `estimator.{timeout_ms,warm_up}` | per-step timeout (encode, heads); load the encoder at boot |
-| runtime.yaml | `wiring.*` | `pkg.module:factory` for each component, called as `factory(cfg, paths)`, plus `shared=SharedResources(text_encoder=...)` if the factory declares `shared`; null = not wired. Agent 2/3 factories live in `api/deps.py`; all slots are wired. Agent 2's `SignalExtractor` has no slot yet (TODO) |
+| runtime.yaml | `wiring.*` | `pkg.module:factory` for each component, called as `factory(cfg, paths)`, plus `shared=SharedResources(text_encoder=...)` if the factory declares `shared`; null = not wired. Agent 2/3 factories live in `api/deps.py`; all slots are wired. Factories may also declare `t0` (the runtime's T0 probe adapter) |
 | runtime.yaml | `wiring.prefetch_planner` | builds prefetch tool arguments (Agent 2); null = doc_search/web_search get the raw query, no other tool is prefetched |
 | models.yaml | `roles.*.timeout_ms` | per-call timeout, always bounded by the request deadline |
 | models.yaml | `roles.*.latency.{ttft_ms,output_tokens_per_s}` | REPLAY latency ESTIMATE `ttft_ms + tokens_out / output_tokens_per_s`. Single source of truth (user decision 2026-12-05) for the pipeline and the benchmark harness: small 110/260, medium 240/140, large 380/90, verifier 260/120, vision_verifier 300/130 |
@@ -218,9 +220,16 @@ unrecorded, our cost numbers are understated and the claim is wrong.
 | tiers.yaml | `plan_estimate.{tokens_in,tokens_out,tool_ms}` | pre-flight per-node estimates for budget checks |
 | tiers.yaml | `t0.templates`, `t0.cache.*`, `t0.normalise.*` | T0 greeting replies, answer-cache file (`{mode}` in the path) and key normalisation. Answers whose risk is in `planner.risk_to_t3` (or unknown) are never cached or served |
 
+**One span per stage (merge, 2026-12-05).** A component that opens its own span (Agent 3's
+ingestor, Agent 2's detectors, tools and signal extractor; `emits_span` for detectors and
+tools) is the stage's only span: the orchestrator adds no wrapper and sets the span's DAG
+edge through `Context.span_defaults` (e.g. `{"from": ["cache"]}`). A tool call is billed
+once, on its own span.
+
 **Estimator spans.** `embed` (the one query embedding, shared with risk / tool / tier;
 meta.result `{encoder, dim, chars}`), then `risk`, `tool_predictor`, `tier_heads` in
-parallel; all with `node: estimator`. The knob pair (a, b) is read from router.json
+parallel; all with `node: estimator`. `risk` / `tool_predictor` are the detectors' own
+spans (matched terms, similarities, degraded reasons). The knob pair (a, b) is read from router.json
 `two_step_targets` at boot.
 
 **Span meta written by the runtime.** `node` (docs/14 graph id), `from` (predecessors,

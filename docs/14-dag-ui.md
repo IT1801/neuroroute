@@ -135,7 +135,7 @@ Weight sets line thickness and opacity, and decides which labels stay visible (t
 
 | Key | Meaning |
 |---|---|
-| `live.spans_path`, `live.source`, `live.fresh_seconds`, `live.poll_ms` | live tail settings |
+| `live.spans_path`, `live.source`, `live.fresh_seconds`, `live.poll_ms` | live tail settings ; CLI/demo requests write here, benchmark runs write to their own `runs/bench-*/spans.jsonl` |
 | `training.runs_dir`, `training.manifest_path`, `training.poll_ms` | training scan |
 | `training.jev_price_in_per_mtok` | prices jev_eval input tokens |
 | `training.criticality` | criticality per training edge |

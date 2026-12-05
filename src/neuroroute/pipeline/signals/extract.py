@@ -14,7 +14,10 @@ Two parts are injected, because they are not this module's to decide:
   the dominant Unicode script to a coarse code from `signals.scripts`: "latin" is a script,
   not a language; see _language.py.
 
-Contract: never raises for any text. Emits one span, kind=signals, meta.node="signals".
+Contract: never raises for any text. Emits one span, kind=signals, meta.node="signals";
+that is the stage's only span (the orchestrator sets its DAG edge via ctx.span_defaults).
+Wired since the merge (user decision 2026-12-05): runs on every request after ingest, output
+recorded in Trace.signals, never used for routing.
 Latency: regex only, well under a millisecond, plus whatever the T0 probe costs.
 """
 
@@ -174,9 +177,19 @@ class SignalExtractor:
                 extraction_ms=ctx.clock.monotonic_ms() - start,
             )
             span.cache_hit = hit
+            # Compact for the DAG UI's signals node; the full Signals go to Trace.signals.
+            flags = {
+                "question": sig.has_question_mark,
+                "arithmetic": sig.has_arithmetic,
+                "temporal": sig.has_temporal_reference,
+                "code": sig.has_code_markers,
+                "url": sig.has_url,
+            }
             span.meta.update(
                 risk_lexicon_hits={str(d): n for d, n in hits.items() if n},
-                risk_lexicon_terms=terms,
+                language=sig.language,
                 length_band=sig.length_band,
+                flags=[k for k, v in flags.items() if v],
+                template=template.value if template is not None else None,
             )
             return sig

@@ -239,6 +239,9 @@ class ReplayConfig(_Strict):
     file_glob: str
     match_strip_outer_whitespace: bool
     run_tools: list[ToolName]  # free local tools still run in replay (shown in the trace)
+    # Stored output tokens counted for cost and ESTIMATED latency are capped here, the same
+    # cap the benchmark baselines use (bench.yaml live.answer_max_tokens).
+    max_output_tokens: int = Field(gt=0)
 
 
 class EstimatorConfig(_Strict):
@@ -261,6 +264,7 @@ class WiringConfig(_Strict):
     tool_registry: str | None
     vision_router: str | None
     ingestor: str | None
+    signal_extractor: str | None = None
 
 
 class RuntimeConfig(_Strict):

@@ -89,6 +89,8 @@ class Response(BaseModel):
     verifier_reasons: list[str] = Field(default_factory=list)
     mode: RunMode
     latency_estimated: bool = False
+    # REPLAY: model calls whose stored output was capped (runtime.yaml replay.max_output_tokens).
+    replay_tokens_capped: int = 0
 
 
 class Trace(BaseModel):

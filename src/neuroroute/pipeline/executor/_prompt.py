@@ -1,4 +1,4 @@
-"""Generation prompt assembly. All wording comes from tiers.yaml `prompts` (DRAFT text, pending user review).
+"""Generation prompt assembly. All wording comes from tiers.yaml `prompts` (DRAFT text).
 
 The user message is the query, then any extracted attachment text (OCR / ASR), then
 prefetched tool results, then (on an escalated attempt, if enabled) the previous answer

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -369,3 +370,72 @@ async def test_wired_prefetch_planner_builds_calculator_arguments(tmp_path: Path
     await ask(rt, "policy on 15% of 240")
     assert docs.calls == [{"query": "policy on 15% of 240"}]
     assert calc.calls == [{"expression": "15% of 240"}]
+
+
+# ---------------------------------------------------------------- merge: one span per stage
+
+
+class _SpanRisk:
+    """A RiskAssessor that opens its own span, like Agent 2's detector."""
+
+    emits_span = True
+
+    async def assess(self, text: str, ctx: Any, embedding: Any = None) -> Any:
+        from neuroroute.core.contracts import Graded, Risk, SpanKind
+
+        async with ctx.span(SpanKind.ESTIMATOR, "risk", meta={"node": "estimator", "x": 1}):
+            return Graded[Risk](value=Risk.LOW, confidence=0.8)
+
+
+async def test_signals_wired_recorded_in_trace_and_never_routes(tmp_path: Path) -> None:
+    """User decision 2026-12-05: SignalExtractor on every request, Trace.signals, one span,
+    no influence on routing."""
+    rt, _, _ = await runtime(tmp_path, passes={"small": True})
+    assert rt.orchestrator.s.signals is not None  # wired from runtime.yaml
+    resp, trace = await ask(rt, "what is 2 + 2 today?")
+    sig_spans = [s for s in trace.spans if s.meta["node"] == "signals"]
+    assert len(sig_spans) == 1
+    m = sig_spans[0].meta
+    assert m["from"] == ["ingest"] and {"language", "length_band", "flags"} <= set(m)
+    assert "arithmetic" in m["flags"] and "temporal" in m["flags"]
+    assert trace.signals is not None and trace.signals.has_arithmetic
+    rt2, _, _ = await runtime(tmp_path / "b", passes={"small": True})
+    rt2.orchestrator.s = replace(rt2.orchestrator.s, signals=None)
+    resp2, trace2 = await ask(rt2, "what is 2 + 2 today?")
+    assert trace2.signals is None
+    assert resp2.tier_path == resp.tier_path and trace2.tier_choice == trace.tier_choice
+    assert len([s for s in trace2.spans if s.meta["node"] == "signals"]) == 1
+
+
+async def test_component_with_own_span_gets_no_wrapper(tmp_path: Path) -> None:
+    rt, _, _ = await runtime(tmp_path, passes={"small": True}, risk=_SpanRisk())
+    _, trace = await ask(rt)
+    risk = [s for s in trace.spans if s.name == "risk"]
+    assert len(risk) == 1 and risk[0].meta["x"] == 1 and risk[0].meta["from"] == ["cache"]
+    assert len([s for s in trace.spans if s.meta["node"] == "ingest"]) == 1
+
+
+async def test_ingestor_span_is_the_only_ingest_span(tmp_path: Path) -> None:
+    from neuroroute.core.contracts import SpanKind
+    from neuroroute.core.contracts.ingest import ExtractedText, IngestResult
+    from neuroroute.core.contracts.request import Attachment
+
+    class Ingest:
+        async def ingest(self, request: Any, ctx: Any) -> IngestResult:
+            async with ctx.span(SpanKind.INGEST, "ingest", node="ingest", from_=["input"]):
+                pass
+            return IngestResult(
+                texts=[ExtractedText(source="ocr", label="attachment 1", text="TOTAL 5")],
+                last_node="ocr",
+            )
+
+    rt, _, _ = await runtime(tmp_path, passes={"small": True})
+    rt.orchestrator.s = replace(rt.orchestrator.s, ingestor=Ingest())
+    from neuroroute.core.contracts.enums import Modality
+
+    att = Attachment(modality=Modality.IMAGE, data_b64="AAAA", mime="image/png")
+    _, trace = await rt.run_with_trace(rt.new_request("total?", [att]))
+    ingest = [s for s in trace.spans if s.meta["node"] == "ingest"]
+    assert len(ingest) == 1 and ingest[0].meta["from"] == ["input"]
+    (sig,) = [s for s in trace.spans if s.meta["node"] == "signals"]
+    assert sig.meta["from"] == ["ocr"]

@@ -52,6 +52,8 @@ class ResponseView(BaseModel):
     # docs/09 Response). `best_of(history)` may return an earlier attempt than the last.
     final_model: str | None = None
     final_tier: str | None = None
+    # REPLAY: model calls whose stored output was capped at the replay token cap.
+    replay_tokens_capped: int = 0
 
     @field_validator("tier_path", mode="before")
     @classmethod

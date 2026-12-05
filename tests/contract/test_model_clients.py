@@ -258,3 +258,29 @@ async def test_replay_misses_are_typed(tmp_path: Path) -> None:
     with pytest.raises(ReplayMiss):
         await client.complete(prompt(column="openai-gpt-4o"), ctx())  # column absent
     assert await client.contains(QUERY)
+
+
+async def test_replay_caps_stored_output_tokens_like_the_baselines(tmp_path: Path) -> None:
+    """User decision 2026-12-05: cost and ESTIMATED latency count at most
+    runtime.yaml replay.max_output_tokens (bench live.answer_max_tokens); text unchanged."""
+    c0 = ctx()
+    cap = 100
+    rt = c0.cfg.runtime.model_copy(
+        update={"replay": c0.cfg.runtime.replay.model_copy(update={"max_output_tokens": cap})}
+    )
+    capped_ctx = ctx(c0.cfg.model_copy(update={"runtime": rt}))
+    store = SproutStore([_sprout_file(tmp_path / "test.parquet")], strip_outer_whitespace=True)
+    c = await SproutReplayClient(store).complete(prompt(), capped_ctx)
+    lat = c0.cfg.models.role("small").latency
+    assert c.text == "Paris" and c.usage.completion_tokens == cap
+    assert c.usd == pytest.approx(12 / 1e6 * 0.05 + cap / 1e6 * 0.08)
+    assert c.latency_ms == pytest.approx(lat.estimate_ms(cap))
+    assert c.replay is not None and c.replay.tokens_capped and c.replay.tokens_out_stored == 300
+    small = await SproutReplayClient(store).complete(prompt(query_text="Other"), capped_ctx)
+    assert small.replay is not None and not small.replay.tokens_capped
+
+
+def test_replay_cap_mirrors_bench_baseline_cap() -> None:
+    from bench.settings import load_config
+
+    assert ctx().cfg.runtime.replay.max_output_tokens == load_config().live.answer_max_tokens

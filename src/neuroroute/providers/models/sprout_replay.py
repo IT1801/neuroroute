@@ -4,7 +4,9 @@ A prompt is answered only when its query text matches a SPROUT `prompt` exactly 
 ignoring leading/trailing whitespace, config `replay.match_strip_outer_whitespace`) and the
 role's model has a SPROUT column (models.yaml `sprout_column`). Otherwise `ReplayMiss`.
 
-- Tokens: SPROUT's stored `num_input_tokens` / `num_output_tokens`.
+- Tokens: SPROUT's stored `num_input_tokens` / `num_output_tokens`, output capped at
+  runtime.yaml `replay.max_output_tokens` (the benchmark baselines' cap) for cost and
+  latency; the answer text is unchanged and the cap is recorded on `ReplayRecord`.
 - Cost: those tokens x models.yaml prices for the role.
 - Latency: SPROUT has none. `latency_ms` is ESTIMATED from models.yaml `latency`
   (ttft_ms + tokens_out / output_tokens_per_s) and flagged `latency_estimated=True`.
@@ -127,7 +129,9 @@ class SproutReplayClient:
                 "replay: this query does not exactly match any SPROUT prompt; use --mode live"
             )
         ans = await asyncio.to_thread(self.store.answer, row, prompt.sprout_column)
-        usage = Usage(prompt_tokens=ans.tokens_in, completion_tokens=ans.tokens_out)
+        cap = ctx.cfg.runtime.replay.max_output_tokens
+        tokens_out = min(ans.tokens_out, cap)
+        usage = Usage(prompt_tokens=ans.tokens_in, completion_tokens=tokens_out)
         latency = ctx.cfg.models.role(prompt.role).latency
         return Completion(
             text=ans.response,
@@ -135,7 +139,7 @@ class SproutReplayClient:
             usage=usage,
             usd=usd_for(usage, prompt.price_in_per_mtok, prompt.price_out_per_mtok),
             finish_reason="replay",
-            latency_ms=latency.estimate_ms(ans.tokens_out),
+            latency_ms=latency.estimate_ms(tokens_out),
             latency_estimated=True,
             replay=ReplayRecord(
                 sprout_key=row.key,
@@ -143,6 +147,8 @@ class SproutReplayClient:
                 score=ans.score,
                 judge_response=ans.judge_response,
                 matched_exactly=row.exact,
+                tokens_out_stored=ans.tokens_out,
+                tokens_capped=ans.tokens_out > cap,
             ),
         )
 

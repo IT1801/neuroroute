@@ -4,8 +4,11 @@ The query is embedded ONCE with the shared ONNX TextEncoder (Q-A2-11; `embed` sp
 vector goes to all three components. If embedding fails, each component gets None and the
 verdict is marked degraded ("embed failed: ...").
 
-Each component gets its own `estimator` span. A component that raises is recorded on its
-span (ok=False), the verdict is marked degraded with the reason, and the planner routes up
+Each component gets exactly one `estimator` span. Components that open their own span
+(`emits_span = True`, e.g. Agent 2's detectors, whose span meta carries matched terms and
+similarities) are called with a child context whose span_defaults set the DAG edge; no
+wrapper span is added for them. A component that raises is recorded on its span
+(ok=False), the verdict is marked degraded with the reason, and the planner routes up
 (unknown risk -> T3; no tier odds -> T3; no tool prediction -> no prefetch). This is the
 docs/09 contract "estimate() never raises".
 """
@@ -29,11 +32,18 @@ log = get_logger(__name__)
 
 
 async def _guarded(
-    name: str, fn: Callable[[], Awaitable[T]], ctx: Context, from_: list[str]
+    name: str,
+    fn: Callable[[Context], Awaitable[T]],
+    ctx: Context,
+    from_: list[str],
+    component: object = None,
 ) -> tuple[T | None, str | None]:
     try:
+        if getattr(component, "emits_span", False):
+            # The component's own span is the stage span (one span per component).
+            return await fn(ctx.child(span_defaults={"from": from_})), None
         async with ctx.span(SpanKind.ESTIMATOR, name, node="estimator", from_=from_) as sp:
-            out = await fn()
+            out = await fn(ctx)
             sp.meta["result"] = _summary(out)
             return out, None
     except Exception as e:  # noqa: BLE001 — degrade and route up; recorded on the span + log
@@ -72,20 +82,26 @@ async def estimate(
     emb: QueryEmbedding | None = None
     e_err: str | None = None
     if embedder is not None:
-        emb, e_err = await _guarded("embed", lambda: embedder.embed(text, ctx), ctx, from_)
+        emb, e_err = await _guarded("embed", lambda c: embedder.embed(text, c), ctx, from_)
 
-    async def no_tier() -> TierOdds | None:
+    async def no_tier(c: Context) -> TierOdds | None:
         return None
 
     async with asyncio.TaskGroup() as tg:
         r_task = tg.create_task(
-            _guarded("risk", lambda: risk.assess(text, ctx, embedding=emb), ctx, from_)
+            _guarded("risk", lambda c: risk.assess(text, c, embedding=emb), ctx, from_, risk)
         )
         t_task = tg.create_task(
-            _guarded("tool_predictor", lambda: tools.predict(text, ctx, embedding=emb), ctx, from_)
+            _guarded(
+                "tool_predictor",
+                lambda c: tools.predict(text, c, embedding=emb),
+                ctx,
+                from_,
+                tools,
+            )
         )
         o_task = tg.create_task(
-            _guarded("tier_heads", lambda: tier.predict(text, ctx, embedding=emb), ctx, from_)
+            _guarded("tier_heads", lambda c: tier.predict(text, c, embedding=emb), ctx, from_)
             if tier is not None
             else _guarded("tier_heads", no_tier, ctx, from_)
         )

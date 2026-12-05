@@ -52,6 +52,7 @@ class Context:
         tier: Tier | None = None,
         parent_span_id: str | None = None,
         request: Request | None = None,
+        span_defaults: dict[str, Any] | None = None,
         _shared: _Shared | None = None,
         _started_mono: float | None = None,
         _started_wall: float | None = None,
@@ -66,6 +67,11 @@ class Context:
         self.tier = tier
         self.parent_span_id = parent_span_id
         self.request = request  # set by the runtime; Agent 3's ingest reads ctx.request.id
+        # Meta for spans opened on THIS context (not its children), e.g. {"from": [...]}:
+        # lets the caller of a component that opens its own single span (Agent 2's
+        # detectors and tools, the signal extractor) set the DAG edge on that span, so the
+        # stage has one span, not a wrapper plus the component's own (merge, 2026-12-05).
+        self.span_defaults: dict[str, Any] = dict(span_defaults or {})
         self._shared = _shared or _Shared()
         self.started_mono = clock.monotonic_ms() if _started_mono is None else _started_mono
         self.started_wall = clock.wall_ms() if _started_wall is None else _started_wall
@@ -94,9 +100,15 @@ class Context:
         return min(limit_ms, remaining) / 1e3
 
     def child(
-        self, *, attempt: int | None = None, tier: Tier | None = None, parent: str | None = None
+        self,
+        *,
+        attempt: int | None = None,
+        tier: Tier | None = None,
+        parent: str | None = None,
+        span_defaults: dict[str, Any] | None = None,
     ) -> Context:
-        """A context for a sub-stage or parallel branch; spans and budget are shared."""
+        """A context for a sub-stage or parallel branch; spans and budget are shared.
+        `span_defaults` is not inherited: pass it for the child that needs it."""
         return Context(
             request_id=self.request_id,
             cfg=self.cfg,
@@ -108,6 +120,7 @@ class Context:
             tier=self.tier if tier is None else tier,
             parent_span_id=self.parent_span_id if parent is None else parent,
             request=self.request,
+            span_defaults=span_defaults,
             _shared=self._shared,
             _started_mono=self.started_mono,
             _started_wall=self.started_wall,
@@ -128,7 +141,12 @@ class Context:
         **extra: Any,
     ) -> AsyncIterator[Span]:
         """Open a span. `node` defaults to the kind's value and `from_` to [] (the UI then
-        infers the edge); pass both for a correct DAG. `meta` and keyword extras are merged."""
+        infers the edge); pass both for a correct DAG. `meta` and keyword extras are merged.
+        `span_defaults` fill in `from` (when `from_` is None) and other meta keys; explicit
+        `meta` / extras win."""
+        d = self.span_defaults
+        base_from = from_ if from_ is not None else d.get("from", [])
+        rest = {k: v for k, v in d.items() if k != "from"}
         s = Span(
             span_id=span_id(),
             request_id=self.request_id,
@@ -140,8 +158,9 @@ class Context:
             started_at=self.clock.wall_ms(),
             meta={
                 "node": node or kind.value,
-                "from": list(from_ or []),
+                "from": list(base_from),
                 "mode": self.mode.value,
+                **rest,
                 **(meta or {}),
                 **extra,
             },

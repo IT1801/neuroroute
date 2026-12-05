@@ -182,15 +182,24 @@ class _PaidTool(BaseTool):
         return args.x
 
 
-async def test_tool_cost_is_billed_once_with_nested_tool_span() -> None:
+async def test_tool_call_has_one_span_with_edge_and_cost_billed_once() -> None:
     tool = _PaidTool(ToolSettings(enabled=True, timeout_ms=1000, cost_usd=0.01, prefetch_safe=True))
     c = ctx_for(Request(id="r", text="", received_at=0.0), mode=RunMode.LIVE)
     res = await run_tool(tool, {"x": 3}, c, from_=["planner"], phase="prefetch")
     assert res is not None and res.ok and res.value == 3
-    tool_spans = [s for s in c.spans if s.kind is SpanKind.TOOL]
-    assert len(tool_spans) == 2  # executor span + the tool's own child span
-    assert sum(s.usd for s in c.spans) == pytest.approx(0.01)
+    (sp,) = [s for s in c.spans if s.kind is SpanKind.TOOL]  # the tool's own span only
+    assert sp.meta["node"] == "tools" and sp.meta["from"] == ["planner"]
+    assert sp.meta["phase"] == "prefetch" and "args_sha" in sp.meta
+    assert sp.usd == pytest.approx(0.01)
     assert c.budget.spent_usd == pytest.approx(0.01)
+
+
+async def test_replay_skipped_tool_still_has_one_span() -> None:
+    tool = _PaidTool(ToolSettings(enabled=True, timeout_ms=1000, cost_usd=0.01, prefetch_safe=True))
+    c = ctx_for(Request(id="r", text="", received_at=0.0), mode=RunMode.REPLAY)
+    assert await run_tool(tool, {"x": 3}, c, from_=["planner"], phase="prefetch") is None
+    (sp,) = c.spans
+    assert sp.meta["skipped"] and sp.usd == 0.0
 
 
 # ---------------------------------------------------------------- benchmark seam
@@ -206,8 +215,9 @@ def test_bench_overrides_are_config_level() -> None:
     assert nc.cfg.tiers.t0.templates == st.cfg.tiers.t0.templates
 
 
-def test_bench_pipeline_binding_shapes() -> None:
-    b = bench_pipeline("replay", False)
+def test_bench_pipeline_binding_shapes(tmp_path: Path) -> None:
+    b = bench_pipeline("replay", False, tmp_path)
+    assert b.sink.path == tmp_path / "spans.jsonl"  # type: ignore[attr-defined]  # never live
     assert b.mode is RunMode.REPLAY
     assert all(t.max_escalations == 0 for t in b.settings.cfg.tiers.tiers.values())
 

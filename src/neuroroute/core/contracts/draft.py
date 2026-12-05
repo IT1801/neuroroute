@@ -46,6 +46,8 @@ class ReplayRecord(BaseModel):
     score: float  # SPROUT judge score, 0..1
     judge_response: str | None = None
     matched_exactly: bool = True  # False: matched after ignoring outer whitespace
+    tokens_out_stored: int | None = None  # SPROUT's stored output tokens, before the cap
+    tokens_capped: bool = False  # True: cost/latency counted replay.max_output_tokens instead
 
 
 class Draft(BaseModel):

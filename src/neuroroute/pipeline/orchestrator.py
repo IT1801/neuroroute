@@ -24,11 +24,12 @@ from neuroroute.core.contracts.graded import Graded
 from neuroroute.core.contracts.ingest import IngestResult
 from neuroroute.core.contracts.plan import TierChoice, VisionChoice
 from neuroroute.core.contracts.request import Request
-from neuroroute.core.contracts.signals import GateResult
+from neuroroute.core.contracts.signals import GateResult, Signals
 from neuroroute.core.contracts.trace import RequestStart, Response, Trace
 from neuroroute.core.contracts.verdict import ComplexityVerdict
 from neuroroute.core.encoder import QueryEmbedder
 from neuroroute.core.errors import NeuroRouteError, NotWired
+from neuroroute.core.log import get_logger, log_event
 from neuroroute.pipeline._estimate import estimate
 from neuroroute.pipeline._records import RunInfo, finish
 from neuroroute.pipeline.confidence.base import Verifier
@@ -49,7 +50,15 @@ from neuroroute.pipeline.planner.tiers import select_tier
 from neuroroute.pipeline.signals.cache import CacheEntry, ReflexProbe
 from neuroroute.providers.models.base import ModelClient
 
+log = get_logger(__name__)
 FINAL_MODEL_NONE = "none"  # Response.final_model of an ERROR response
+
+
+class SignalsExtractor(Protocol):
+    """Stage 2 (Agent 2's SignalExtractor). Opens the stage's one `signals` span. Its output
+    goes to Trace.signals only: it does not influence routing (user decision 2026-12-05)."""
+
+    async def extract(self, request: Request, ctx: Context) -> Signals: ...
 
 
 class Ingestor(Protocol):
@@ -72,6 +81,7 @@ class Services:
     reflex: ReflexProbe
     info: RunInfo
     embedder: QueryEmbedder | None = None  # embeds the query once (Q-A2-11); None = no embed
+    signals: SignalsExtractor | None = None  # None = a bare `signals` span, Trace.signals None
 
 
 class Orchestrator:
@@ -121,18 +131,17 @@ class Orchestrator:
 
     async def _run(self, request: Request, ctx: Context) -> tuple[Response, Trace]:
         has_att = bool(request.attachments)
-        async with ctx.span(SpanKind.INGEST, "ingest", node="ingest", from_=["input"]) as sp:
-            sp.meta["attachments"] = [a.modality.value for a in request.attachments]
         ingest = IngestResult()
-        if has_att:
-            if self.s.ingestor is None:
-                raise NotWired("Q-A1-6: attachment ingest (Agent 3) is not wired in this build")
+        if has_att and self.s.ingestor is not None:
+            # The ingestor opens the stage's one `ingest` span (from "input", richer meta).
             ingest = await self.s.ingestor.ingest(request, ctx)
+        else:
+            async with ctx.span(SpanKind.INGEST, "ingest", node="ingest", from_=["input"]) as sp:
+                sp.meta["attachments"] = [a.modality.value for a in request.attachments]
+            if has_att:
+                raise NotWired("Q-A1-6: attachment ingest (Agent 3) is not wired in this build")
 
-        async with ctx.span(
-            SpanKind.SIGNALS, "signals", node="signals", from_=[ingest.last_node]
-        ) as sp:
-            sp.meta["chars"] = len(request.text)
+        signals = await self._signals(request, ingest, ctx)
 
         async with ctx.span(
             SpanKind.CACHE, "reflex", node="cache", from_=["signals"], tier=Tier.T0
@@ -155,6 +164,7 @@ class Orchestrator:
                 gate=gate,
                 verdict=None,
                 choice=None,
+                signals=signals,
             )
 
         verdict = await estimate(
@@ -168,7 +178,29 @@ class Orchestrator:
         )
         vision = await self._vision(request, ingest, verdict, ctx)
         choice = select_tier(verdict, vision, ctx.cfg.thresholds.planner)
-        return await self._attempts(request, ingest, gate, verdict, choice, ctx)
+        return await self._attempts(request, ingest, gate, verdict, choice, ctx, signals)
+
+    async def _signals(
+        self, request: Request, ingest: IngestResult, ctx: Context
+    ) -> Signals | None:
+        """Stage 2: one `signals` span. Recorded in the trace; never used for routing."""
+        from_ = [ingest.last_node]
+        if self.s.signals is not None:
+            try:
+                return await self.s.signals.extract(
+                    request, ctx.child(span_defaults={"from": from_})
+                )
+            except Exception as e:  # noqa: BLE001 — contract breach; recorded on its span + log
+                log_event(
+                    log,
+                    "signal_extraction_failed",
+                    request_id=ctx.request_id,
+                    error=f"{type(e).__name__}: {e}",
+                )
+                return None
+        async with ctx.span(SpanKind.SIGNALS, "signals", node="signals", from_=from_) as sp:
+            sp.meta["chars"] = len(request.text)
+        return None
 
     async def _vision(
         self, request: Request, ingest: IngestResult, verdict: ComplexityVerdict, ctx: Context
@@ -192,6 +224,7 @@ class Orchestrator:
         verdict: ComplexityVerdict,
         choice: TierChoice,
         ctx: Context,
+        signals: Signals | None = None,
     ) -> tuple[Response, Trace]:
         cfg = ctx.cfg
         tier = Tier(choice.tier)
@@ -288,6 +321,7 @@ class Orchestrator:
             gate=gate,
             verdict=verdict,
             choice=choice,
+            signals=signals,
         )
 
     async def _maybe_cache(

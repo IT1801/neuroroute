@@ -445,3 +445,20 @@ def test_bench_and_pipeline_read_the_same_estimated_latency(models: ModelsConfig
     for role, (ttft, tps) in expected.items():
         lat = rt.role(role).latency
         assert (lat.ttft_ms, lat.output_tokens_per_s) == (ttft, tps)
+
+
+async def test_pipeline_gets_the_run_dir_for_its_spans(
+    cfg: BenchConfig, models: ModelsConfig, tmp_path: Path
+) -> None:
+    """User decision 2026-12-05: bench spans go to <run_dir>/spans.jsonl, never live."""
+    items = make_items()
+    tm = {t: models.tier_role(t).model for t in models.tiers}
+    seen: list[Any] = []
+
+    def factory(mode: Any, escalation: bool, spans_dir: Path) -> Any:
+        seen.append(spans_dir)
+        return FakeBinding(escalation, items, tm)
+
+    env = RunEnv(cfg, models, Mode.REPLAY)
+    await run_policies(items, ["neuroroute", "neuroroute_no_escalation"], env, factory, tmp_path)
+    assert seen == [tmp_path, tmp_path]

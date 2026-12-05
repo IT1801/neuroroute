@@ -96,6 +96,8 @@ class BaseTool(ABC):
     name: ClassVar[ToolName]
     schema: ClassVar[dict[str, Any]]
     args_model: ClassVar[type[BaseModel]]
+    # `run` opens the call's one span; the executor adds none (pipeline/executor/nodes/tool.py).
+    emits_span: ClassVar[bool] = True
 
     def __init__(self, settings: ToolSettings) -> None:
         self._settings = settings

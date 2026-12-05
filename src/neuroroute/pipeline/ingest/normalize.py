@@ -89,7 +89,9 @@ class LocalIngestor:
         self._fetcher = fetcher
 
     async def ingest(self, request: Request, ctx: Context) -> IngestResult:
-        async with ctx.span(SpanKind.INGEST, "ingest", meta={"node": "ingest"}) as span:
+        # The stage's one `ingest` span (the orchestrator adds none when this runs).
+        meta = {"node": "ingest", "attachments": [a.modality.value for a in request.attachments]}
+        async with ctx.span(SpanKind.INGEST, "ingest", from_=["input"], meta=meta) as span:
             t0 = now_ms(ctx)
             result = await self._ingest(request, ctx, t0)
             span.meta.update(

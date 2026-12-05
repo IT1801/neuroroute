@@ -57,9 +57,9 @@ from neuroroute.pipeline.estimator.base import (
     VisionRouter,
 )
 from neuroroute.pipeline.executor.base import Tool
-from neuroroute.pipeline.orchestrator import Ingestor, Orchestrator, Services
+from neuroroute.pipeline.orchestrator import Ingestor, Orchestrator, Services, SignalsExtractor
 from neuroroute.pipeline.planner.planner import QueryPrefetchPlanner
-from neuroroute.pipeline.signals.cache import AnswerCache, ReflexProbe
+from neuroroute.pipeline.signals.cache import AnswerCache, ReflexProbe, ReflexT0Probe
 from neuroroute.providers.cassette.store import CassetteMode, CassetteStore
 from neuroroute.providers.cassette.transport import CassetteTransport
 from neuroroute.providers.models.base import ModelClient
@@ -133,6 +133,7 @@ class Overrides:
     tools: Mapping[ToolName, Tool] | None = None
     vision_router: VisionRouter | None = _UNSET
     ingestor: Ingestor | None = _UNSET
+    signals: SignalsExtractor | None = _UNSET
 
 
 class Runtime:
@@ -200,18 +201,25 @@ def make_context(
 
 
 def _wired(
-    path: str | None, cfg: Config, paths: ResolvedPaths, shared: SharedResources | None = None
+    path: str | None,
+    cfg: Config,
+    paths: ResolvedPaths,
+    shared: SharedResources | None = None,
+    **extras: Any,
 ) -> Any:
+    """Call `factory(cfg, paths)` plus each keyword it declares among `shared` and
+    `extras` (e.g. `t0`, the runtime's T0 probe adapter for the signal extractor)."""
     if path is None:
         return None
     factory = resolve(path)
     try:
-        takes_shared = "shared" in inspect.signature(factory).parameters
+        params = set(inspect.signature(factory).parameters)
     except (TypeError, ValueError):  # builtins / C callables without a signature
-        takes_shared = False
-    if takes_shared:
-        return factory(cfg, paths, shared=shared or SharedResources())
-    return factory(cfg, paths)
+        params = set()
+    kw = {k: v for k, v in extras.items() if k in params}
+    if "shared" in params:
+        kw["shared"] = shared or SharedResources()
+    return factory(cfg, paths, **kw)
 
 
 def _embedder(tier: object) -> QueryEmbedder | None:
@@ -311,6 +319,11 @@ async def build_runtime(
     tools = (
         ov.tools if ov.tools is not None else (_wired(w.tool_registry, cfg, paths, shared) or {})
     )
+    reflex = ReflexProbe(
+        cfg.tiers.t0,
+        AnswerCache(paths.output(cfg.tiers.t0.cache.path_template.format(mode=run_mode.value))),
+        cfg.thresholds.planner.risk_to_t3,
+    )
     services = Services(
         models=models,
         verifier=verifier,
@@ -333,10 +346,11 @@ async def build_runtime(
             else ov.vision_router
         ),
         ingestor=(_wired(w.ingestor, cfg, paths, shared) if ov.ingestor is _UNSET else ov.ingestor),
-        reflex=ReflexProbe(
-            cfg.tiers.t0,
-            AnswerCache(paths.output(cfg.tiers.t0.cache.path_template.format(mode=run_mode.value))),
-            cfg.thresholds.planner.risk_to_t3,
+        reflex=reflex,
+        signals=(
+            _wired(w.signal_extractor, cfg, paths, shared, t0=ReflexT0Probe(reflex))
+            if ov.signals is _UNSET
+            else ov.signals
         ),
         info=RunInfo(config_sha=st.config_sha, git_sha=st.git_sha),
         embedder=embedder,
@@ -364,13 +378,11 @@ class BenchBinding:
     answers by exact prompt text, which identifies the SPROUT key (`item.id`).
     """
 
-    def __init__(self, settings: Settings, mode: RunMode) -> None:
+    def __init__(self, settings: Settings, mode: RunMode, spans_path: Path) -> None:
         self.settings = settings
         self.mode = mode
         self.clock: Clock = SystemClock()
-        self.sink: TelemetrySink = JsonlSink(
-            settings.paths.output(settings.cfg.runtime.telemetry.spans_path)
-        )
+        self.sink: TelemetrySink = JsonlSink(spans_path)
         self._rt: Runtime | None = None
         self._lock = asyncio.Lock()
 
@@ -393,13 +405,20 @@ class BenchBinding:
         return await rt.run(request, ctx)
 
 
-def bench_pipeline(mode: Any, escalation: bool) -> BenchBinding:
-    """bench.yaml `pipeline.factory`: `fn(mode, escalation) -> PipelineBinding`.
+BENCH_SPANS_FILE = "spans.jsonl"
+BENCH_FALLBACK_DIR = "runs/bench"  # only when the caller gives no run directory
+
+
+def bench_pipeline(mode: Any, escalation: bool, spans_dir: Path | None = None) -> BenchBinding:
+    """bench.yaml `pipeline.factory`: `fn(mode, escalation, spans_dir) -> PipelineBinding`.
 
     `mode` is the harness's Mode ("replay" | "live"). `escalation=False` applies
-    `no_escalation` (route once). Both apply `without_answer_cache`.
+    `no_escalation` (route once). Both apply `without_answer_cache`. Spans and traces go to
+    `<spans_dir>/spans.jsonl` (bench.run passes the run directory), never to the live UI
+    file (user decision 2026-12-05). Without `spans_dir` they go to `runs/bench/`.
     """
     st = without_answer_cache(load_settings())
     if not escalation:
         st = no_escalation(st)
-    return BenchBinding(st, RunMode(str(getattr(mode, "value", mode))))
+    out_dir = spans_dir if spans_dir is not None else st.paths.output(BENCH_FALLBACK_DIR)
+    return BenchBinding(st, RunMode(str(getattr(mode, "value", mode))), out_dir / BENCH_SPANS_FILE)

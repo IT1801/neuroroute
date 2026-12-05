@@ -109,8 +109,14 @@ def estimate_live_usd(
 
 
 async def run_policies(
-    items: list[BenchItem], policies: list[str], env: RunEnv, factory: PipelineFactory | None
+    items: list[BenchItem],
+    policies: list[str],
+    env: RunEnv,
+    factory: PipelineFactory | None,
+    spans_dir: Path | None = None,
 ) -> tuple[dict[str, list[ItemOutcome]], dict[str, str]]:
+    """`spans_dir`: the run directory; the pipeline writes its spans/traces there
+    (`<run_dir>/spans.jsonl`), never to the live UI file (user decision 2026-12-05)."""
     out: dict[str, list[ItemOutcome]] = {}
     skipped: dict[str, str] = {}
     tiers = env.cfg.tiers
@@ -123,7 +129,12 @@ async def run_policies(
             if factory is None:
                 skipped[p] = "pipeline.factory not set (orchestrator not wired yet)"
                 continue
-            binding = factory(env.mode, PIPELINE_POLICIES[p])
+            flag = PIPELINE_POLICIES[p]
+            binding = (
+                factory(env.mode, flag, spans_dir)
+                if spans_dir is not None
+                else factory(env.mode, flag)
+            )
             out[p] = await run_pipeline(items, binding, p, env)
         elif p == "B2_random":
             if "neuroroute" not in out:
@@ -161,8 +172,7 @@ def notes_for(
                 "its stored SPROUT judge score is high enough (thresholds.yaml "
                 "replay_verifier), i.e. the same label the score column uses. Escalation "
                 "and abstention decisions therefore see the grade: an upper bound on what a "
-                "real verifier achieves, not a result. Its stored answers are not capped at "
-                "the token cap above."
+                "real verifier achieves, not a result."
             )
         capped = {p: sum(o.tokens_capped for o in rows) for p, rows in outcomes.items()}
         if any(capped.values()):
@@ -187,6 +197,14 @@ def notes_for(
     return notes
 
 
+def new_run_dir(cfg: BenchConfig, name: str) -> tuple[str, Path, datetime]:
+    ts = datetime.now(UTC)
+    run_id = f"bench-{name}-{ts.strftime('%Y%m%dT%H%M%SZ')}"
+    run_dir = cfg.repo_path(cfg.output.runs_dir) / run_id
+    run_dir.mkdir(parents=True, exist_ok=False)
+    return run_id, run_dir, ts
+
+
 def write_run(
     cfg: BenchConfig,
     models: ModelsConfig,
@@ -196,11 +214,11 @@ def write_run(
     skipped: dict[str, str],
     spend: SpendInfo,
     name: str,
+    run: tuple[str, Path, datetime] | None = None,
 ) -> Path:
-    ts = datetime.now(UTC)
-    run_id = f"bench-{name}-{ts.strftime('%Y%m%dT%H%M%SZ')}"
-    run_dir = cfg.repo_path(cfg.output.runs_dir) / run_id
-    run_dir.mkdir(parents=True, exist_ok=False)
+    """`run`: (run_id, run_dir, ts) from `new_run_dir`, when the directory was made before
+    the policies ran (the pipeline writes its spans into it)."""
+    run_id, run_dir, ts = run or new_run_dir(cfg, name)
     ref = outcomes.get(REFERENCE_POLICY)
     summaries = {
         p: summarize(rows, cfg, None if p == REFERENCE_POLICY else ref)
@@ -274,10 +292,12 @@ async def amain(args: argparse.Namespace) -> None:
 
     factory_spec = args.pipeline or cfg.pipeline.factory
     factory = load_factory(factory_spec) if factory_spec else None
+    run = None
 
     if mode is Mode.REPLAY:
         env = RunEnv(cfg, models, mode)
-        outcomes, skipped = await run_policies(items, policies, env, factory)
+        run = new_run_dir(cfg, args.name or cfg.run_name)
+        outcomes, skipped = await run_policies(items, policies, env, factory, run[1])
         spend = SpendInfo()
     else:
         if missing := [it.id for it in items if not it.golden_answer]:
@@ -297,7 +317,8 @@ async def amain(args: argparse.Namespace) -> None:
             client = LiveClient(cfg, http, api_key(cfg.live.api_key_env))
             judge = Judge(cfg, client)
             env = RunEnv(cfg, models, mode, client, judge)
-            outcomes, skipped = await run_policies(items, policies, env, factory)
+            run = new_run_dir(cfg, args.name or cfg.run_name)
+            outcomes, skipped = await run_policies(items, policies, env, factory, run[1])
         pipe = sum(o.usd for p in PIPELINE_POLICIES for o in outcomes.get(p, []))
         spend = SpendInfo(
             answers_usd=round(client.spent_usd - judge.spent_usd - pipe, 4),
@@ -306,7 +327,7 @@ async def amain(args: argparse.Namespace) -> None:
         )
 
     run_dir = write_run(
-        cfg, models, mode, items, outcomes, skipped, spend, args.name or cfg.run_name
+        cfg, models, mode, items, outcomes, skipped, spend, args.name or cfg.run_name, run
     )
     print(f"run dir: {run_dir}")
     print((run_dir / "report.md").read_text())

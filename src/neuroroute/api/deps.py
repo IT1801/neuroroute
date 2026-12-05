@@ -11,9 +11,9 @@ its own YAML file from the settings' config directory (`paths.config(...)`).
 - build_prefetch_planner: Agent 2's argument builders behind Agent 1's PrefetchPlanner.
 - build_tool_registry: Agent 2's tool catalogue (Mapping[ToolName, Tool]); web_search's
   record/replay mode comes from NEUROROUTE_CASSETTE (runtime.yaml `cassette.env_var`).
-- Agent 2's SignalExtractor is NOT wired: the orchestrator has no slot for it (TODO in
-  runtime.yaml). Its T0 adapter over Agent 1's probe is pipeline/signals/cache.py
-  `ReflexT0Probe`.
+- build_signal_extractor: Agent 2's SignalExtractor; `t0` is the runtime's T0 probe
+  adapter (pipeline/signals/cache.py `ReflexT0Probe`, same key/cache/templates as the
+  gate). Output goes to Trace.signals only; it never influences routing.
 - build_ingestor / build_vision_router: Agent 3's local ingest (behind the core-contract
   adapter) and rule-based VisionRouter.
 
@@ -43,6 +43,7 @@ from neuroroute.pipeline.ingest.modality.audio import WhisperSpeechRecognizer
 from neuroroute.pipeline.ingest.normalize import LocalIngestor
 from neuroroute.pipeline.planner.prefetch import ArgumentPrefetchPlanner, PrefetchConfig
 from neuroroute.pipeline.planner.vision import RuleVisionRouter, load_vision_router_config
+from neuroroute.pipeline.signals.extract import SignalExtractor, SignalsConfig, T0Probe
 from neuroroute.pipeline.signals.lexicon import Lexicon, LexiconConfig
 from neuroroute.providers.fetch.base import load_media_fetch_config
 from neuroroute.providers.fetch.http_media import HttpMediaFetcher
@@ -101,6 +102,10 @@ def build_tool_registry(cfg: Config, paths: ResolvedPaths) -> Mapping[ToolName, 
 
 def build_prefetch_planner(cfg: Config, paths: ResolvedPaths) -> ArgumentPrefetchPlanner:
     return ArgumentPrefetchPlanner(PrefetchConfig.from_yaml(paths.config(TOOLS)))
+
+
+def build_signal_extractor(cfg: Config, paths: ResolvedPaths, t0: T0Probe) -> SignalExtractor:
+    return SignalExtractor(_lexicon(paths), SignalsConfig.from_yaml(paths.config(LEXICON)), t0=t0)
 
 
 def build_ingestor(cfg: Config, paths: ResolvedPaths) -> CoreIngestor:

@@ -53,6 +53,8 @@ async def call_model(
                     "sprout_key": c.replay.sprout_key,
                     "sprout_column": c.replay.sprout_column,
                     "matched_exactly": c.replay.matched_exactly,
+                    "tokens_capped": c.replay.tokens_capped,
+                    "tokens_out_stored": c.replay.tokens_out_stored,
                 }
             if c.latency_estimated and c.latency_ms is not None:
                 ctx.set_estimated_latency(sp, c.latency_ms)

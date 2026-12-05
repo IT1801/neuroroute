@@ -44,6 +44,12 @@ replay:
   # the replayed answer ignores their result (span meta.replay_answer_ignores_tool=true).
   # Any tool not listed (web_search: a network call) is skipped in replay.
   run_tools: [calculator, clock, doc_search]
+  # SPROUT stores runaway answers (up to 8196 tokens). Cost and ESTIMATED latency count at
+  # most this many output tokens per stored answer; the answer text is unchanged and capped
+  # calls are counted (span meta.replay.tokens_capped, Response.replay_tokens_capped).
+  # Mirrors the benchmark baselines' cap, config/environments/bench.yaml
+  # live.answer_max_tokens (a test keeps them equal).
+  max_output_tokens: 2048       # approved 2026-12-05
 
 estimator:
   # The trained router in the neutral format (no training/, no torch at runtime):
@@ -66,10 +72,10 @@ estimator:
 #   prefetch_planner null -> doc_search/web_search get the raw query; others not prefetched
 #   tool_registry null  -> no tools
 #   vision_router/ingestor null -> requests with attachments fail with NotWired
-# TODO(merge): Agent 2's SignalExtractor (pipeline/signals/extract.py, T0 adapter
-# pipeline/signals/cache.py:ReflexT0Probe) has no wiring slot: the orchestrator's signals
-# stage only records a span and nothing downstream reads `Signals`. Wiring it needs a
-# decision on where Signals go (trace? estimator input?) and which span the stage emits.
+#   signal_extractor null -> a bare `signals` span, Trace.signals is null
+# signal_extractor (user decision 2026-12-05): Agent 2's SignalExtractor runs on every
+# request after ingest with the runtime's T0 adapter (factory parameter `t0`); its Signals
+# are recorded in Trace.signals and on the `signals` span meta, never used for routing.
 wiring:
   tier_estimator: neuroroute.pipeline.estimator.trained:build_trained_estimator
   risk_assessor: neuroroute.api.deps:build_risk_assessor
@@ -78,3 +84,4 @@ wiring:
   tool_registry: neuroroute.api.deps:build_tool_registry
   vision_router: neuroroute.api.deps:build_vision_router
   ingestor: neuroroute.api.deps:build_ingestor
+  signal_extractor: neuroroute.api.deps:build_signal_extractor

@@ -40,7 +40,9 @@ class PipelineBinding(Protocol):
     async def run(self, request: Any, ctx: Any) -> Any: ...
 
 
-PipelineFactory = Callable[[Mode, bool], PipelineBinding]
+# fn(mode, escalation) or fn(mode, escalation, spans_dir): bench.run passes the run
+# directory as `spans_dir` so the pipeline's spans land in <run_dir>/spans.jsonl.
+PipelineFactory = Callable[..., PipelineBinding]
 
 
 def load_factory(spec: str) -> PipelineFactory:
@@ -100,6 +102,8 @@ async def _one(
         answer_tier=resp.final_tier,
         answer_model=resp.final_model,
         text_mismatch=mismatch,
+        # REPLAY: the pipeline caps stored output tokens like the baselines do.
+        tokens_capped=resp.replay_tokens_capped > 0,
     )
 
 
