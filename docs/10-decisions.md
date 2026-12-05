@@ -626,6 +626,19 @@ The agents' remaining smaller recommendations were accepted as a batch on the sa
 - **Verifier prompt** approved as drafted. The example prompts, keyword lists and test sets
   stay DRAFT until the user reviews them. Detection accuracy is not reported before then.
 
+**After the merge:**
+
+- **Replay token cap.** The pipeline's replay applies the same 2,048-token cap as the
+  baselines, so every row is costed the same way.
+- **Benchmark spans** go to each run's own directory, never to the live file the UI tails.
+- **Spans.** One span per stage; the ingest and detector duplicates are removed.
+- **Signal extraction** runs on every request and is recorded in the trace and on the UI's
+  signals node. It does not affect routing.
+- **README results.** All five replay rows are shown. The full-NeuroRoute row is marked as an
+  upper bound, because the replay verifier stand-in sees the same score that grades the
+  answer. The headline claim comes from routing without escalation. Live results replace the
+  table when available.
+
 ---
 
 # Open questions

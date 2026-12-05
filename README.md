@@ -160,21 +160,64 @@ heads, alongside outcome labels derived by replaying every tier offline.
   so its per-model judge scores are outcome labels for our own tiers.
 - **Estimator trained** (`training/`): a LightGBM router over sentence embeddings, hand
   features and nearest-neighbour outcomes, with 5 seeds per head and isotonic calibration.
-  It predicts whether T1's and T2's answers will be good enough. p95 latency is 30 ms on CPU.
+  It predicts whether T1's and T2's answers will be good enough.
+  - At runtime it is served from a neutral artifact with an ONNX encoder, so there is no
+    PyTorch. Its eval AUC is identical to the trained model.
+  - The encoder's p95 is 26 ms on 4 CPU threads.
+- **Runtime pipeline** (`src/neuroroute/`): every route in the diagram above.
+  - **Risk and tools:** risk and tool detection, prefetched tools (calculator, clock,
+    doc_search over `docs/`, web_search), and native tool calling at T2/T3.
+  - **Confidence:** a cross-family verifier at every tier, escalation, abstain, and T0 cache
+    and templates.
+  - **Media:** ingest for images (OCR or vision), video (keyframes + speech-to-text) and
+    audio.
+  - **Telemetry:** one span per stage.
+  - **Running it:** `python -m neuroroute ask "…" [--image/--video/--audio PATH]
+    [--mode live|replay]`.
+- **Benchmark harness** (`bench/`): replay and live modes, 4 baselines, bootstrap CIs, charts
+  and a judge spot-check sheet ([docs/08](docs/08-benchmark-plan.md)).
 - **Live DAG UI** (`ui/`, `make ui`): an animated view of the request pipeline and training
   runs ([docs/14](docs/14-dag-ui.md)).
-- **In progress:** the runtime pipeline (`src/neuroroute/`), covering the routes above
-  end to end, with tools, vision, video and audio. Also the benchmark against live models.
+- **Pending:** live runs against the real models. These give measured latency, a real
+  verifier instead of the replay stand-in, and the vision path.
 
 ## Results so far
 
-> **Offline replay, not live measurements.** These are measured on the 5,526-prompt eval
-> split by replaying the answers stored in SPROUT for each tier model and their judge scores.
-> Escalation is not included yet. Live results replace this section once the pipeline runs
+> **Offline replay, not live measurements.** These come from replaying the answers SPROUT
+> stored for each tier model, scored with SPROUT's judge. **Latency is estimated** from token
+> counts and assumed model speeds. Live results replace this section once the pipeline runs
 > against real models.
 
-Mean quality is SPROUT's judge score, 0–1. Cost is per 1,000 requests, from token counts ×
-list prices.
+### Full pipeline vs baselines (300 eval prompts, stratified by source)
+
+| System | Quality [95 % CI] | Pass rate | Cost / 1k | Cost vs GPT-4o | p95 latency (est.) | Escalated | Abstained |
+|---|---|---|---|---|---|---|---|
+| Always GPT-4o (T3), the fixed pipeline | 0.780 [0.736, 0.824] | 79.0 % | $4.35 | 1.00× | 10.8 s | — | — |
+| Always Llama 3.1 8B (T1) | 0.615 [0.562, 0.668] | 63.3 % | $0.05 | 0.01× | 8.0 s | — | — |
+| Random router, same final-tier mix as NeuroRoute | 0.770 [0.724, 0.817] | 78.0 % | $1.76 | 0.41× | 8.8 s | — | — |
+| **NeuroRoute, routing only (no escalation)** | **0.752 [0.707, 0.799]** | **77.0 %** | **$0.69** | **0.16×** | 8.3 s | 0 % | 4.3 % |
+| NeuroRoute, full: **upper bound, see note** | 0.835 [0.795, 0.875] | 85.3 % | $1.73 | 0.40× | 15.0 s | 18.7 % | 14.7 % |
+
+- **Headline (replay):** routing alone reaches 0.752 against GPT-4o's 0.780 at 16 % of the
+  cost. The confidence intervals overlap, so the quality difference is not significant at this
+  sample size.
+- **Why the full row is only an upper bound:** in replay the verifier is a stand-in. It passes
+  an answer when SPROUT's stored score is ≥ 0.8, which is the same score the quality column
+  grades. Escalation can therefore "see" the grade. Only a live run with the real
+  cross-family verifier measures what escalation actually achieves.
+- **Weak spot:** without escalation the router under-serves the hardest questions. GPQA
+  (n = 13) scores 0.00 vs 0.23 for GPT-4o.
+- **Latency:** escalation makes full NeuroRoute's estimated p95 *worse* than GPT-4o's. These
+  latencies are estimates, not measurements.
+
+Run: `runs/bench-sprout300-20261205T111949Z`. Quality is SPROUT's judge score, 0–1, and an
+abstention is scored 0. Cost uses list prices, with stored answers capped at 2,048 output
+tokens.
+
+### Router alone (5,526 eval prompts)
+
+Quality is SPROUT's judge score, 0–1. Cost is per 1,000 requests, from token counts × list
+prices.
 
 | Policy | Quality | % of always-GPT-4o | Cost / 1k | Saving |
 |---|---|---|---|---|
