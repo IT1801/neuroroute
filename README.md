@@ -182,18 +182,19 @@ catches mistakes — so the engineering investment goes into confidence fusion.
 
 ## Estimator versions
 
-Only the estimator changes across versions; the rest of the pipeline is built once and
-reused behind Protocol seams.
+The estimator predicts, for each request, whether the small model (T1) or the mid-size model
+(T2) will answer well enough. Four versions were planned; only the estimator changes between
+them, the rest of the pipeline stays the same behind Protocol seams.
 
-| | Estimator | Latency | Status |
-|---|---|---|---|
-| **V0** | Heuristics over cheap signals | < 1 ms | Required — proves the pipeline |
-| **V1** | [Jev](https://typesafe.ai/blog) — hosted typed judgments with calibrated probabilities | 70–500 ms | Required — and it generates V2's training data |
-| **V2** | Frozen encoder + one trained head per signal | ~10 ms | Target — the differentiator |
-| V3 | Learned routing policy (contextual bandit) | ~10 ms | Stretch |
+| | Estimator | What happened |
+|---|---|---|
+| **V0** | Rules + nearest hand-written examples | **Used for risk and tool detection.** It does not pick the tier. |
+| **V1** | [Jev](https://typesafe.ai/blog), a hosted service that answers typed questions with probabilities | **Tested, not used.** On 900 SPROUT prompts it predicted worse than our router (AUC 0.55–0.68 vs 0.76–0.78) and was slower (190–460 ms median). Combining it with our router added at most 0.01 AUC. ([D-030](docs/10-decisions.md)) |
+| **V2** | Frozen sentence encoder + LightGBM heads, trained on SPROUT outcomes | **Runs in the demo and the benchmark** (router v6, ~30 ms). |
+| V3 | A routing policy learned from feedback | Not built. |
 
-V1 → V2 is teacher → student: Jev's calibrated outputs become soft labels for our own
-heads, alongside outcome labels derived by replaying every tier offline.
+The plan had V1's outputs become training labels for V2. Because V1 was not adopted, V2 learned
+only from SPROUT's real outcomes: whether each model's stored answer was judged good enough.
 
 ## Status
 

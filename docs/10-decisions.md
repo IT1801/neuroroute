@@ -800,6 +800,34 @@ in the API, passcode-gated live mode, the replay extract.
   inherit `.gitignore`, which ignores the router and replay data) and no longer writes the
   HF Space card.
 
+## D-030 — Jev (V1) tested as the router and not adopted; V2 runs directly (resolves Q-002)
+
+**Status:** recorded 2026-12-06 (user decision to record it). The test ran 2026-11-29.
+
+**What was tested.** `training/jev_eval.py` asked Jev the two routing questions
+(`small_suffices`, `medium_suffices`) for 900 held-out SPROUT prompts (300 each for
+calibration, selection and eval), at three context levels. Its P(yes) was calibrated and
+scored exactly like our router's. Run: `runs/laya-eval-20261129T183055Z`.
+
+**Result (eval AUC, small / medium):**
+
+| System | small_suffices | medium_suffices |
+|---|---|---|
+| Our router at the time | 0.778 | 0.762 |
+| Jev alone, best context level (`profiles`) | 0.684 | 0.669 |
+| Jev alone, other levels | 0.62–0.65 | 0.55–0.57 |
+| Hybrid (ours + Jev, logistic), best | 0.789 | 0.765 |
+
+Jev's latency: p50 190–460 ms, p95 620–930 ms per call, against ~30 ms for our router.
+
+**Decision.** V1 is not used. The runtime goes from V0 (risk and tool detection) to V2 (the
+trained router) directly, the "no access / not useful" branch of docs/07. The hybrid's gain
+(at most +0.01 AUC) does not pay for an extra network call of several hundred ms on every
+request. V2 was trained on SPROUT outcome labels only, not on Jev soft labels.
+
+**Consequence.** Q-002 is resolved. D-002 (how Jev would be used) stays as the record of the
+design that was tested.
+
 ---
 
 # Open questions
@@ -824,6 +852,9 @@ judge. Constraints:
 **Depends on:** which API keys the team actually has. Resolve first.
 
 ## Q-002 — Jev access **(blocker for V1)**
+
+> **2026-12-06:** resolved by D-030. Access was obtained, Jev was tested as the router
+> and lost to the trained router, so V1 is not used.
 
 Early access with a waitlist. Who has applied? When?
 
