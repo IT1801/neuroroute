@@ -232,3 +232,33 @@ training data for V2 and the learned fuser.
 
 The `tier_path` field is the demo's money shot: it shows the system changing its mind,
 which is the one thing a fixed pipeline can never do.
+
+## Runtime config keys (Agent 1, V2 runtime)
+
+The runtime built on 2026-12-05 implements the user's simplified design: the confidence
+check is a cross-family **verifier at every tier** returning PASS or FAIL plus a
+one-sentence reason (no fused score; logprobs are recorded on the Draft, not used). The
+fusion, thresholds-by-risk and diminishing-returns sections above describe a numeric score
+and are not used by this runtime. Numeric values in the YAML were approved by the user on 2026-12-05; prompt texts remain DRAFT.
+
+| File | Key | Meaning |
+|---|---|---|
+| models.yaml | `verification.by_generator_role` | generator role → verifier role (small→medium, medium/large→verifier); the boot check rejects a same-family pair (D-008) |
+| models.yaml | `verification.vision_role` | verifier for image/video answers (`extra_roles.vision_verifier`, llama-4-maverick); it receives the images |
+| models.yaml | `verification.max_tokens`, `temperature` | verifier call parameters |
+| models.yaml | `verification.unparseable_is_fail` | output that is neither PASS nor FAIL counts as FAIL |
+| models.yaml | `verification.system_prompt`, `user_template` | verifier prompt (`{question}`, `{answer}`) |
+| thresholds.yaml | `planner.risk_to_t3` | risk levels that go straight to T3 (rule 1) |
+| thresholds.yaml | `planner.tool_probability_threshold` | a predicted tool above this → T2 + tools (rule 3) |
+| thresholds.yaml | `planner.router_knob_source.{run_id,target}` | where the two-step knob (a, b) is read from at boot: the router artifact's `router.json` → `two_step_targets[target]` (copied from the run's report.json by training/export_router.py; `run_id` must match) |
+| thresholds.yaml | `replay_verifier.sufficient_score` | REPLAY only: the stand-in passes an answer iff its stored SPROUT judge score ≥ this (must equal training's `labels.sufficient_score`) |
+| tiers.yaml | `tiers.T*.max_escalations` | escalation limit when a request starts at that tier |
+| tiers.yaml | `tiers.T*.budget.{max_ms,max_usd,max_tokens}` | per-tier ceilings; escalation lifts the ceilings to the new tier's values (cumulative, never summed) |
+| tiers.yaml | `enforce_latency_budget` | when false, latency budgets are reported, not enforced |
+| tiers.yaml | `prompts.carry_forward`, `carry_forward_block` | an escalated attempt sees the failed answer and the verifier's reason |
+
+Escalation: FAIL → one tier up (T1→T2→T3); FAIL at T3 → abstain (`low_confidence`) with
+T3's answer and every verifier reason. `best_of(history)` ranks PASS over FAIL, a real
+answer over a failed generation, then higher tier, so escalation never returns a worse
+answer. In REPLAY mode the verifier is the labelled stand-in (`meta.stand_in=true`,
+verifier_model `replay-stand-in:sprout-judge-score`).

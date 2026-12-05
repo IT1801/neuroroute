@@ -519,6 +519,115 @@ benchmark (V0-M9) shows no cost or quality gain from using it in fusion.
 
 ---
 
+## D-024 — Runtime pipeline design for the submission (amends D-006, D-007, D-023)
+
+**Date:** 2026-12-05 · **Status:** Accepted
+
+**Context:** the submission is due 2026-12-06 and `src/neuroroute/` was empty. The V0-M1…M9
+milestone order (D-006, D-007) cannot finish in time. Four parts are built in parallel
+instead: the core, risk + tools, modality, and benchmark + UI. All follow the docs/11 layout
+and docs/06 rules in full.
+
+**Decisions:**
+
+| Area | Decision |
+|---|---|
+| Estimator | Trained router v6 (`sprout-lgbm-v6-knn-20261203T211201Z`), knobs for the **98 % target** (a = 0.99, b = 0.85) |
+| Risk | Keyword rules + nearest examples. Medical and self-harm/safety → HIGH. Legal and financial → MEDIUM. |
+| Planner order | High risk → T3; vision input → vision rules; needs a tool → T2 + tools; P(T1) ≥ a → T1; P(T2) ≥ b → T2; else T3 |
+| Tools | calculator, clock, doc_search (keyword search over `docs/`), web_search (DuckDuckGo, no key). Predicted tools are prefetched in parallel **and** offered through native function calling. |
+| Tool / risk detection | Rules + nearest examples. Example prompts and test sets are drafted, then reviewed by the user. |
+| Confidence | A cross-family **verifier at every tier** returns PASS/FAIL + a reason. T1 (Llama) is checked by GPT-4o-mini; T2/T3 (GPT) by Llama 3.3 70B; image/video answers by Llama 4 Maverick. The D-023 answer check is not used at runtime. |
+| Replay mode | SPROUT's stored answers. The verifier's stand-in is SPROUT's judge score ≥ 0.8, labelled as a stand-in. Latency is estimated and labelled so. Free-text queries must exactly match a SPROUT prompt. |
+| Escalation | One tier at a time, up to T3. If T3 fails: abstain, returning the T3 answer flagged low confidence. |
+| T0 | Greeting templates, plus an exact-match answer cache on disk (JSONL) holding only PASS-verified answers |
+| Modality | Image, OCR (Tesseract), video (ffmpeg keyframes + faster-whisper base), audio (faster-whisper base). Vision tier by rules on question + risk: T2 GPT-4o-mini at low detail by default, T3 GPT-4o at high detail when risky or for charts, counting or spatial questions. |
+| Entry point | CLI (`python -m neuroroute ask`) + a Python API. No HTTP API for now. |
+| Benchmark | 300 eval prompts. Full NeuroRoute vs always-T3, always-T1, a cost-matched random router, and NeuroRoute without escalation. Replay first; live (OpenRouter, Haiku 5.5 judge) once a key is added. |
+| Numbers | Every tunable value is marked `PROPOSED` in config until the user approves it |
+
+**Why D-008 shapes the verifier map:** a verifier of the same family tends to approve its own
+family's mistakes. Using Llama 3.3 70B for every tier would check Llama 3.1 8B with Llama.
+
+**Cost:** the verifier adds one model call per attempt, which likely breaks T1's 120 ms budget.
+Replay escalation is optimistic, because the stand-in verdict is the ground-truth label.
+
+---
+
+## D-025 — Follow-up decisions on the runtime pipeline (amends D-024)
+
+**Date:** 2026-12-05 · **Status:** Accepted
+
+**Core**
+
+- **Router inference moves into `src/`.** The router is re-saved in a format that doesn't need
+  `training/`, and is served with an ONNX text encoder, so PyTorch isn't needed at runtime.
+  The change is accepted only if:
+  - the eval AUC is unchanged, and
+  - the ONNX embeddings match the PyTorch ones (min cosine ≥ 0.999).
+
+  The same encoder is shared with risk/tool detection, and each query is embedded once.
+- **Tools in replay.** The free local tools (calculator, clock, doc_search) run and are marked
+  "answer ignores tool". web_search is skipped.
+- **T0 cache.** High- and critical-risk answers are never cached or served.
+- **Budget and escalation limits.** Running out ends with status `budget_exhausted` or
+  `escalation_limit`, not abstain.
+- **Verifier failures.** An unparseable or unavailable verifier counts as FAIL.
+- **Escalation prompt.** The failed answer and the reviewer's reason are carried into the
+  escalated prompt.
+- **CLI.** Defaults to replay mode.
+- **Shared types.** `Domain.SAFETY` is added. `Modality.VIDEO` is not: video stays image + audio.
+
+**Risk and tools**
+
+- **web_search.** DuckDuckGo first, falling back to the library's multi-engine mode when blocked.
+- **Encoder failure.** Detection falls back to rules only and marks the result degraded, with a
+  reason.
+- **Calculator.** `x + y%` means x + y % of x (240 + 10 % = 264).
+- **Tool comparison.** Each tool is also compared against the other tools, to cut wrong-tool
+  picks.
+
+**Media**
+
+- **Downloads.** Links and URL attachments are downloaded over http/https only. Private,
+  loopback and link-local addresses are blocked, including after redirects. Two retries on
+  network or 5xx errors.
+- **Bad attachments.** A bad attachment is dropped with a note and the request continues. It
+  fails only if nothing usable is left.
+- **Low OCR confidence.** A low-confidence OCR image goes to vision instead.
+- **Over-long media.** Only the first N seconds are processed, and the result is flagged as
+  truncated.
+- **Default vision tier.** Stays T2 / low detail until a small live measurement decides it,
+  because OpenAI's published token counts suggest GPT-4o-mini image input may cost more than
+  GPT-4o's.
+
+**Benchmark**
+
+- **Replay scoring.** Uses the stored score of the model that produced the final answer
+  (`Response.final_model`).
+- **Abstentions.** Scored 0 in the headline, with a second column grading the returned answer.
+- **Random baseline (B2).** Copies NeuroRoute's final-tier mix.
+- **Runaway answers.** In replay, stored answers are capped at 2,048 output tokens.
+- **Judging.** One answer at a time, plus a ~30-item human spot-check before publishing.
+
+The agents' remaining smaller recommendations were accepted as a batch on the same date.
+
+**Later the same day:**
+
+- **Router threads.** The router runs with 4 CPU threads. On one thread the ONNX encoder's
+  p95 is 87 ms, against a 30 ms target. With 4 threads the encoder's p95 is 26 ms, and the
+  outputs are identical.
+- **Replay latency.** One set of estimated model speeds is used everywhere, in
+  `models.yaml`, labelled estimated. It is replaced by live measurements once a key exists.
+- **Encoder failure.** When the encoder is unavailable, risk is floored at MEDIUM. On the
+  draft test set, keyword rules alone missed 13 of 42 risky prompts.
+- **web_search timeout** is 4 s. The fallback engine took 2.7 s live.
+- **Proposed values.** All values marked PROPOSED (about 180) were approved as proposed.
+- **Verifier prompt** approved as drafted. The example prompts, keyword lists and test sets
+  stay DRAFT until the user reviews them. Detection accuracy is not reported before then.
+
+---
+
 # Open questions
 
 Each needs an owner and a date. Blockers are marked.

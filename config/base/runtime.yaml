@@ -1,0 +1,80 @@
+# Runtime wiring and I/O. Read by neuroroute.settings into core/config.py:RuntimeConfig.
+# Documented in docs/05 ("Runtime config keys (Agent 1)").
+# Environment overrides: NEUROROUTE_DATA_ROOT, NEUROROUTE_OUTPUT_ROOT, NEUROROUTE_CONFIG_DIR.
+
+# CLI default when --mode is not given. Replay makes no network calls.
+mode_default: replay           # approved 2026-12-05
+
+paths:
+  # Read-only data: training/cache/sprout, artifacts/heads, runs/<run>/report.json.
+  # Relative paths resolve against the repo root. A worktree points this at the main repo.
+  data_root: .
+  # Writable: spans, traces, answer cache.
+  output_root: .
+
+telemetry:
+  # docs/14: spans, request-start records and traces, one JSON object per line.
+  spans_path: runs/live/spans.jsonl
+  log_level: INFO
+
+openrouter:
+  base_url: https://openrouter.ai/api/v1/
+  # First variable that is set wins; then the same names in `dotenv_file`.
+  api_key_env: [OPENROUTER_API_KEY, OPEN_ROUTER_JEV]
+  dotenv_file: .env
+  connect_timeout_ms: 10000    # approved 2026-12-05
+
+retry:
+  # docs/06 Rule 5: at most twice, jittered backoff.
+  max_retries: 2
+  base_backoff_ms: 250         # approved 2026-12-05
+  max_backoff_ms: 4000         # approved 2026-12-05
+
+cassette:
+  dir: cassettes/openrouter
+  env_var: NEUROROUTE_CASSETTE # record | replay | off (default off)
+
+replay:
+  sprout_dir: training/cache/sprout   # under data_root
+  file_glob: "*.parquet"
+  # SPROUT prompts mostly end in "\n"; a shell argument cannot easily carry it. When true,
+  # a query also matches a prompt that differs only in leading/trailing whitespace.
+  match_strip_outer_whitespace: true  # approved 2026-12-05
+  # User decision (Q-A1-5): free local tools still run in replay so the trace/UI show them;
+  # the replayed answer ignores their result (span meta.replay_answer_ignores_tool=true).
+  # Any tool not listed (web_search: a network call) is skipped in replay.
+  run_tools: [calculator, clock, doc_search]
+
+estimator:
+  # The trained router in the neutral format (no training/, no torch at runtime):
+  # LightGBM model strings + isotonic JSON + kNN npz + ONNX bge-small encoder.
+  # Produce it with: python -m training.export_router --run <run_id> --data-root <repo> --out <dir>
+  run_id: sprout-lgbm-v6-knn-20261203T211201Z   # user decision
+  router_dir: artifacts/heads/neutral/sprout-lgbm-v6-knn-20261203T211201Z  # under data_root; env NEUROROUTE_ROUTER_DIR overrides
+  # Threads per routing call (onnxruntime intra-op and LightGBM predict). Does not change
+  # outputs. Measured single-request router p95: 1 thread 87 ms, 4 threads ~26 ms (encoder).
+  threads: 4                   # approved 2026-12-05
+  timeout_ms: 5000             # approved 2026-12-05
+  warm_up: true                # load the encoder at boot, not on the first request
+
+# Composition root: "pkg.module:factory", each called as factory(cfg, paths), plus
+# `shared=SharedResources(...)` when the factory declares a `shared` parameter (the one
+# ONNX TextEncoder the router uses, for Agent 2's detectors). Factories for Agent 2 / 3
+# components live in neuroroute/api/deps.py. null = not wired in this build:
+#   risk_assessor null  -> risk unknown -> every request routes to T3 (uncertainty routes up)
+#   tool_predictor null -> no prefetch (tools still offered natively if a registry is wired)
+#   prefetch_planner null -> doc_search/web_search get the raw query; others not prefetched
+#   tool_registry null  -> no tools
+#   vision_router/ingestor null -> requests with attachments fail with NotWired
+# TODO(merge): Agent 2's SignalExtractor (pipeline/signals/extract.py, T0 adapter
+# pipeline/signals/cache.py:ReflexT0Probe) has no wiring slot: the orchestrator's signals
+# stage only records a span and nothing downstream reads `Signals`. Wiring it needs a
+# decision on where Signals go (trace? estimator input?) and which span the stage emits.
+wiring:
+  tier_estimator: neuroroute.pipeline.estimator.trained:build_trained_estimator
+  risk_assessor: neuroroute.api.deps:build_risk_assessor
+  tool_predictor: neuroroute.api.deps:build_tool_predictor
+  prefetch_planner: neuroroute.api.deps:build_prefetch_planner
+  tool_registry: neuroroute.api.deps:build_tool_registry
+  vision_router: neuroroute.api.deps:build_vision_router
+  ingestor: neuroroute.api.deps:build_ingestor

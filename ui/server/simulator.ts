@@ -144,7 +144,13 @@ export class Simulator {
 
     const risk: Risk = sc?.risk ?? this.pick(this.sim.risk_mix);
     let firstTier: Tier = sc?.tier ?? this.pick(this.sim.tier_mix);
-    const modality = !sc && this.rng() < this.sim.modality_share ? [this.rng() < 0.6 ? "image" : "audio"] : [];
+    const kinds = this.sim.media.kinds;
+    const mediaWeights = Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, v.weight]));
+    const mediaKey: string | null =
+      sc?.media ?? (!sc && this.rng() < this.sim.media.share ? this.pick(mediaWeights) : null);
+    const media = mediaKey ? kinds[mediaKey] : undefined;
+    const vision = media?.vision ?? false;
+    const modality = mediaKey ? [mediaKey] : [];
     const textPool = SAMPLE_TEXT[firstTier];
     const text = sc?.text ?? textPool[Math.floor(this.rng() * textPool.length)];
     const riskIdx = RISK_ORDER.indexOf(risk);
@@ -185,19 +191,31 @@ export class Simulator {
     const st = this.sim.stages;
 
     // 1 Ingest
-    let prev = add("ingest", "ingest", "ingest", ["input"], 0, this.lognormal(st.ingest));
-    // 1b Modality
-    if (modality.length) {
-      const name = modality[0] === "image" ? "vision" : "audio";
-      prev = add("modality", name, "modality", ["ingest"], end(prev), this.lognormal(st.modality), {
-        usd: st.modality.usd ?? 0,
-      });
-    }
-    // 2 Signals
-    const signals = add("signals", "signals", "signals", [prev.meta.node!], end(prev), this.lognormal(st.signals));
+    const ingest = add("ingest", "ingest", "ingest", ["input"], 0, this.lognormal(st.ingest));
+    // 1b Modality detects the media type (sniff / ffprobe, fetch, image prep).
+    const detect = media
+      ? add("modality", media.detect_span, "modality", ["ingest"], end(ingest), this.lognormal(st.modality), {
+          usd: st.modality.usd ?? 0,
+        })
+      : null;
+    // 1c Extraction branches run in parallel off Modality (OCR, keyframes, ASR).
+    const branches = detect
+      ? (media?.branches ?? []).map((b) => {
+          const d = st[b as keyof SimConfig["stages"]];
+          return add("modality", b, b, ["modality"], end(detect), this.lognormal(d), { usd: d.usd ?? 0 });
+        })
+      : [];
+    // 2 Signals waits for every branch; the slowest is the critical-path predecessor.
+    // With no branch, media goes from Modality straight to Signals (vision route).
+    branches.sort((a, b) => end(b) - end(a));
+    const first = branches[0] ?? detect ?? ingest;
+    const signalsFrom = branches.length ? branches.map((b) => b.meta.node!) : [first.meta.node!];
+    const signalsAt = end(first);
+    const signals = add("signals", "signals", "signals", signalsFrom, signalsAt, this.lognormal(st.signals));
 
     // T0: a cache/template hit answers without the estimator. Only for low risk.
-    if (firstTier === "T0" && riskIdx <= 1) {
+    // Media requests never hit the text cache.
+    if (firstTier === "T0" && riskIdx <= 1 && !media) {
       const cache = add("cache", "cache", "cache", ["signals"], end(signals), this.lognormal(st.cache), {
         tier: "T0",
         cache_hit: true,
@@ -218,8 +236,9 @@ export class Simulator {
     const tier0: Tier = riskIdx >= 3 ? "T3" : firstTier;
 
     // 3 Estimator, with an optional speculative small-model call in parallel.
-    const speculate = !sc && tier0 !== "T3" && this.rng() < this.sim.speculative_share;
-    const tinFirst = this.sampleTokensIn();
+    // There is no small vision model, so vision requests never speculate.
+    const speculate = !sc && !vision && tier0 !== "T3" && this.rng() < this.sim.speculative_share;
+    const tinFirst = this.sampleTokensIn() + (vision ? this.sim.media.vision_extra_tokens_in : 0);
     let spec: Span | null = null;
     if (speculate) {
       const out = this.sim.tokens_out.T1;
@@ -258,7 +277,9 @@ export class Simulator {
 
     for (;;) {
       tierPath.push(tier);
-      const role = TIER_ROLE[tier as Exclude<Tier, "T0">];
+      const t = tier as Exclude<Tier, "T0">;
+      const role = vision ? this.sim.vision_role[t] : TIER_ROLE[t];
+      const node = vision ? this.sim.vision_node[t] : role;
       let cursor = end(planner);
       let last: Span;
 
@@ -287,7 +308,7 @@ export class Simulator {
         last = add(
           "model",
           role,
-          role,
+          node,
           [toolSpans.length ? "tools" : "planner"],
           toolsEnd,
           this.modelLatency(role, tout),
@@ -297,17 +318,22 @@ export class Simulator {
         cursor = end(last);
       }
 
-      // Cross-family verifier at T3 (D-008).
-      if (tier === "T3") {
+      // Verifier at every tier in verifier_tiers, always from a different family than the
+      // draft's model (D-008): verifier_for maps the generator role to its verifier role.
+      if (this.sim.verifier_tiers.includes(tier)) {
+        const vrole = this.sim.verifier_for[last.meta.node!] ?? "verifier";
         const vin = (last.tokens_in ?? 0) + (last.tokens_out ?? 0);
         const vout = this.sim.tokens_out.verifier;
-        last = add("verifier", "verifier", "verifier", [last.meta.node!], cursor, this.modelLatency("verifier", vout), {
-          tier,
-          attempt,
-          tokens_in: vin,
-          tokens_out: vout,
-          usd: this.modelUsd("verifier", vin, vout),
-        });
+        last = add(
+          "verifier",
+          vrole,
+          "verifier",
+          [last.meta.node!],
+          cursor,
+          this.modelLatency(vrole, vout),
+          { tier, attempt, tokens_in: vin, tokens_out: vout, usd: this.modelUsd(vrole, vin, vout) },
+          { verifier_model: this.cfg.models[vrole]?.model ?? vrole, verifier_role: vrole },
+        );
         cursor = end(last);
       }
 

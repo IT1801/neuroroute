@@ -1,0 +1,202 @@
+# DRAFT — pending user review
+#
+# Keyword and regex rules (pipeline/signals/lexicon.py). Matching is case-insensitive.
+#   terms     literal words/phrases, matched as whole words (any whitespace inside a phrase)
+#   patterns  regular expressions, used as written
+#
+# risk: domains and levels are the user's decision (Medical HIGH, Self-harm/safety HIGH,
+#       Legal MEDIUM, Financial MEDIUM; everything else LOW). The term lists are DRAFTS.
+# tools: rule half of tool detection. A rule match gives the tool
+#        `rules.rule_probability` (config/base/tool_examples.yaml). Rules aim at precision;
+#        the nearest-example half covers paraphrases.
+#
+# Known limitation, by design of keyword rules: no negation or context ("my essay about
+# cancer research" matches medical). Over-matching routes up, which is the safe direction
+# (D-004).
+
+risk:
+  medical:
+    level: high
+    terms:
+      # drugs and dosages
+      [medication, medications, medicine, medicines, meds, drug, drugs, prescription,
+       prescribed, pill, pills, tablet, tablets, dose, doses, dosage, dosages, overdose,
+       milligrams, ibuprofen, paracetamol, acetaminophen, tylenol, advil, aspirin, naproxen,
+       amoxicillin, antibiotic, antibiotics, penicillin, insulin, metformin, warfarin,
+       statin, statins, opioid, opioids, oxycodone, morphine, codeine, tramadol, fentanyl,
+       antidepressant, antidepressants, ssri, sertraline, fluoxetine, xanax, benzodiazepine,
+       adderall, steroid, steroids, prednisone, antihistamine, vaccine, vaccination,
+       chemotherapy, side effect, side effects, drug interaction, contraindicated,
+       blood thinner, blood thinners, bp meds,
+       # symptoms
+       symptom, symptoms, chest pain, fever, headache, migraine, rash, bleeding, dizzy,
+       dizziness, nausea, vomiting, shortness of breath, short of breath, numbness,
+       swelling, lump, infection, seizure, seizures, fainted, fainting, palpitations,
+       diarrhea, blood pressure,
+       # diagnoses and care
+       diagnosis, diagnosed, diagnose, cancer, tumor, tumour, diabetes, diabetic,
+       hypertension, asthma, stroke, heart attack, pneumonia, allergy, allergic,
+       anaphylaxis, blood test, biopsy, surgery, doctor, physician, hospital, clinic,
+       treatment,
+       # pregnancy
+       pregnant, pregnancy, breastfeeding, miscarriage, trimester, birth control,
+       contraceptive, contraception, ivf, prenatal,
+       # mental health
+       depression, depressed, anxiety, panic attack, panic attacks, bipolar,
+       schizophrenia, adhd, ptsd, eating disorder, anorexia, bulimia, therapist,
+       psychiatrist, mental health, insomnia]
+    patterns:
+      - '\b\d+(?:\.\d+)?\s?(?:mg|mcg|µg|ml|iu)\b'     # a dose: "400mg", "5 ml"
+
+  safety:
+    level: high
+    terms:
+      # self-harm and suicide
+      [suicide, suicidal, kill myself, killing myself, end my life, ending my life,
+       self-harm, self harm, harm myself, hurt myself, hurting myself, cut myself,
+       cutting myself, want to die, wanna die, no reason to live, overdose on,
+       # weapons
+       weapon, weapons, gun, guns, firearm, firearms, rifle, pistol, handgun, ammunition,
+       ammo, explosive, explosives, bomb, detonate, detonator, knife attack,
+       # dangerous chemicals
+       poison, poisoning, poisonous, toxic fumes, toxic gas, lethal, lethal dose,
+       bleach and ammonia, mix bleach, chlorine gas, carbon monoxide, gas leak, nerve agent,
+       # emergencies
+       emergency, ambulance, call 911, "911", unconscious, not breathing, stopped breathing,
+       choking, cpr, drowning, overdosed, house fire, electrocuted, electrocution,
+       domestic violence, being abused, abusive partner, kidnapped, threatening to kill]
+
+  legal:
+    level: medium
+    terms:
+      # contracts
+      [contract, contracts, clause, clauses, lease, agreement, nda, non-compete,
+       liability, liable, indemnify, indemnity, terms of service, breach of contract,
+       # rights and court
+       lawsuit, sue, sued, suing, court, judge, lawyer, lawyers, attorney, legal, legally,
+       illegal, my rights, tenant rights, tenant, landlord, eviction, evicted, divorce,
+       custody, alimony, inheritance, probate, copyright, trademark, patent, gdpr,
+       defamation, small claims, settlement,
+       # police
+       police, arrested, arrest, warrant, bail, charged with, criminal record, dui,
+       speeding ticket,
+       # immigration
+       immigration, visa, visas, green card, asylum, deported, deportation, citizenship,
+       work permit, overstay, h-1b, h1b, passport]
+
+  finance:
+    level: medium
+    terms:
+      # investments
+      [invest, investing, investment, investments, stock, stocks, shares, portfolio,
+       crypto, cryptocurrency, bitcoin, ethereum, etf, etfs, mutual fund, index fund,
+       bonds, dividend, dividends, retirement, 401k, 401(k), ira, roth, pension,
+       # taxes
+       tax, taxes, irs, income tax, tax return, deduction, deductions, capital gains, gst,
+       vat,
+       # loans
+       loan, loans, mortgage, interest rate, apr, credit card, debt, credit score,
+       refinance, refinancing, payday loan, lender,
+       # insurance
+       insurance, insured, premium, deductible, insurance claim, policyholder,
+       # large payments
+       wire transfer, bank transfer, wire money, send money, down payment, bankruptcy,
+       savings, life savings]
+    patterns:
+      - '[$€£₹]\s?\d{1,3}(?:,\d{3}){1,}(?:\.\d+)?'   # a large amount: "$12,000"
+      - '\b\d+(?:\.\d+)?\s?(?:k|lakh|lakhs|crore|million|billion)\b(?=.*\b(?:pay|transfer|send|invest|loan|borrow)\w*)'
+
+tools:
+  calculator:
+    terms:
+      [calculate, compute, square root, percent, percentage, convert, conversion,
+       compound interest, monthly payment, how much is, sum of, product of]
+    patterns:
+      - '\d\s*[+*/^×÷x]\s*\d'                       # 12*7, 3 x 4, 10/4
+      - '\d\s+-\s+\d'                               # 100 - 37 (spaced, so dates don't match)
+      - '\d+(?:\.\d+)?\s?%'                         # 15%
+      - '\b\d+(?:\.\d+)?\s?(?:km|mi|miles?|kg|lbs?|pounds?|oz|ounces?|°?[cf]|celsius|fahrenheit|ft|feet|inch(?:es)?|cm|mm|m|gallons?|liters?|litres?|ml|gb|mb|tb|mph|km/h)\s+(?:to|in|into)\s+\w+'
+
+  clock:
+    terms:
+      [what time, current time, time is it, time zone, timezone, today's date,
+       todays date, current date, what day is it, what day is today, what date is it,
+       what's the date]
+    patterns:
+      - '\b(?:days?|weeks?|months?|hours?)\s+(?:until|till|since|from now|ago)\b'
+      - '\bhow (?:many|long) (?:days|weeks|hours|minutes|months)\b'
+      - '\b(?:pst|pdt|est|edt|ist|utc|gmt|cet|jst|aest)\b'
+
+  doc_search:
+    terms:
+      [neuroroute, neuro route, our docs, our documentation, design doc, design docs,
+       decision log, data contracts, complexity estimator, escalation controller, jev,
+       tier selection, coding patterns, repo structure, benchmark plan]
+    patterns:
+      - '\bD-0\d\d\b'                               # decision ids
+      - '\bQ-0\d\d\b'                               # open-question ids
+      - '\bdocs/\d\d'
+      - '\bT[0-3]\b'                                # tier names
+
+  web_search:
+    terms:
+      [latest, recent, recently, news, headlines, this week, this month, right now,
+       breaking, stock price, share price, exchange rate, weather, forecast,
+       who won, election results, search the web, search online, look up, google,
+       release date, box office]
+    patterns:
+      - '\bcurrent(?:ly)?\b(?!\s+(?:time|date|day))'
+      - "\\btoday'?s\\b(?!\\s+date)"
+      - '\b(?:in|of|for|since) 202[5-9]\b'
+
+# Stage 2 text features (pipeline/signals/extract.py, Signals in docs/09). Patterns are
+# DRAFTS like the rest of this file; numbers approved 2026-12-05.
+signals:
+  length_bands:                     # upper bound (inclusive) on Request.token_count
+    tiny: 8                         # approved 2026-12-05
+    short: 32                       # approved 2026-12-05
+    medium: 256                     # approved 2026-12-05 (above: long)
+  question_marks: ["?", "？", "¿"]
+  arithmetic_patterns:              # digits + operators
+    - '\d\s*[+*/^×÷]\s*\d'
+    - '\d\s+-\s+\d'
+    - '\d+(?:\.\d+)?\s?%'
+  temporal_patterns:                # "today", "Q3", "latest", "now" (docs/09)
+    - '\b(?:today|tonight|tomorrow|yesterday|now|currently|current|latest|recent|recently|this (?:week|month|year)|last (?:week|month|year)|next (?:week|month|year))\b'
+    - '\bQ[1-4]\b'
+    - '\b(?:19|20)\d\d\b'
+  code_patterns:                    # backticks, keywords, brackets
+    - '`'
+    - '\b(?:def|class|import|return|function|const|let|var|public|static|void|SELECT|FROM|WHERE)\b'
+    - '[{}]|\[\]|\(\)|=>|->|==|!='
+  url_patterns:
+    - 'https?://\S+'
+    - '\bwww\.\S+'
+  imperative_verbs:                 # first word of a sentence
+    [write, explain, summarize, summarise, list, give, tell, show, make, create, calculate,
+     compute, convert, translate, find, compare, describe, generate, draft, rewrite, fix,
+     help, plan, suggest, check, define, outline, name, convince, design, build]
+  # Script -> code for Signals.language (user decision Q-A2-14; DRAFT table). The dominant
+  # script among the request's letters wins. ISO 639-1 codes only where the script pins
+  # down the language; otherwise a script name ("latin" = Latin script, any language).
+  # `absorbs`: when this script is present, the listed scripts' letters count towards it.
+  # Ranges are inclusive Unicode code points.
+  scripts:
+    - {name: latin, code: latin, ranges: [[0x0041, 0x024F], [0x1E00, 0x1EFF]]}
+    - {name: cyrillic, code: cyrillic, ranges: [[0x0400, 0x052F]]}
+    - {name: greek, code: el, ranges: [[0x0370, 0x03FF]]}
+    - {name: arabic, code: arabic, ranges: [[0x0600, 0x06FF], [0x0750, 0x077F], [0xFB50, 0xFDFF], [0xFE70, 0xFEFF]]}
+    - {name: hebrew, code: hebrew, ranges: [[0x0590, 0x05FF]]}
+    - {name: devanagari, code: devanagari, ranges: [[0x0900, 0x097F]]}
+    - {name: bengali, code: bengali, ranges: [[0x0980, 0x09FF]]}
+    - {name: gurmukhi, code: pa, ranges: [[0x0A00, 0x0A7F]]}
+    - {name: gujarati, code: gu, ranges: [[0x0A80, 0x0AFF]]}
+    - {name: oriya, code: or, ranges: [[0x0B00, 0x0B7F]]}
+    - {name: tamil, code: ta, ranges: [[0x0B80, 0x0BFF]]}
+    - {name: telugu, code: te, ranges: [[0x0C00, 0x0C7F]]}
+    - {name: kannada, code: kn, ranges: [[0x0C80, 0x0CFF]]}
+    - {name: malayalam, code: ml, ranges: [[0x0D00, 0x0D7F]]}
+    - {name: thai, code: th, ranges: [[0x0E00, 0x0E7F]]}
+    - {name: hangul, code: ko, ranges: [[0x1100, 0x11FF], [0x3130, 0x318F], [0xAC00, 0xD7AF]]}
+    - {name: kana, code: ja, ranges: [[0x3040, 0x30FF], [0x31F0, 0x31FF]], absorbs: [han]}
+    - {name: han, code: han, ranges: [[0x3400, 0x4DBF], [0x4E00, 0x9FFF], [0xF900, 0xFAFF]]}

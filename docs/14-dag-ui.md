@@ -9,9 +9,35 @@ The app is React + Vite in `ui/` and is not shipped (docs/11). A Vite plugin in
 
 ## Tab 1: Request pipeline
 
-Nodes follow [01](01-system-architecture.md): Input → Ingest (→ Modality) → Signals →
-Estimator → Planner → Small / Tools → Medium / Large → Verifier → Confidence → Escalation →
-Response / Abstain. There are three extra paths:
+Nodes follow [01](01-system-architecture.md): Input → Ingest → Signals → Estimator →
+Planner → Small / Tools → Medium / Large / Vision medium / Vision large → Verifier →
+Confidence → Escalation → Response / Abstain.
+
+**Media path.** Input → Ingest → Modality. Modality is the detection step: type
+sniffing/ffprobe, link downloads (`media_fetch`) and image re-encoding (`image_prep`). Real
+spans tag it with `meta.node="modality"`.
+
+Modality then fans out in parallel to OCR (image → text), Keyframes (video → frames) and
+ASR (speech → text), and each of those feeds Signals. Signals waits for all of them, and
+the slowest is its critical-path predecessor. Media that needs no extraction takes the
+vision route, Modality → Signals.
+
+**Vision models.** Vision requests go from the Planner (or Tools) to Vision medium (T1–T2)
+or Vision large (T3) instead of the text tiers. There is no small vision model.
+
+**Verifier.** It runs at every tier: Small, Medium, Large and both vision models all feed
+it. The verifier model always comes from a different family than the draft (D-008):
+
+| Draft | Verifier |
+|---|---|
+| Llama (T1) | gpt-4o-mini |
+| GPT (T2/T3) | llama-3.3-70b |
+| Image/video answers | Llama 4 Maverick |
+
+Its spans carry `meta.verifier_model`, and the waterfall shows it. Small → Confidence
+and Medium → Confidence stay in the graph for real spans from plans with no verifier.
+
+There are three extra paths:
 
 | Edge | Drawn as | Why |
 |---|---|---|
@@ -38,7 +64,8 @@ tool to finish.
 - **Inspect:** p50/p95, cost, traversal count and a latency sparkline for any clicked edge
   or node.
 - **Controls:** pause, speed (0.25×–4×), arrival rate, and one-click scenarios: greeting,
-  simple, tools, escalation, high risk, abstain.
+  simple, tools, escalation, high risk, abstain, image (OCR + vision), video (keyframes +
+  ASR, vision escalation) and audio (ASR → small).
 
 ## Tab 2: Training
 
@@ -68,7 +95,20 @@ Append one JSON object per line to `runs/live/spans.jsonl`:
 
 - **Span:** the docs/05 `Span`. Optional `meta.node` and `meta.from` (list, critical path
   first) name the graph edge. Without them, the UI infers the edge from `kind`, `name` and
-  `attempt`.
+  `attempt`. The node ids are:
+
+  | Group | Node ids |
+  |---|---|
+  | Entry and early stages | `input`, `ingest`, `modality`, `ocr`, `keyframes`, `asr`, `signals`, `cache`, `estimator`, `planner` |
+  | Models and tools | `small`, `medium`, `large`, `vision_medium`, `vision_large`, `tools` (with `meta.tool`), `verifier` (with `meta.verifier_model`) |
+  | Decision and exit | `confidence`, `escalation`, `response`, `abstain` |
+
+  Inference without `meta.node`:
+
+  - A `model` span whose name contains "vision" maps to `vision_large` at T3 and to
+    `vision_medium` otherwise.
+  - A name containing "ocr", "keyframe"/"video" or "asr"/"audio"/"speech" maps to that
+    branch.
 - **Trace:** any object with `tier_path`, `final_status`, `total_ms` and `total_usd` ends a
   request. `final_status = low_confidence` routes the request to Abstain.
 - **Request start (optional):** `{"type": "request", "request_id", "text", "risk",
@@ -103,6 +143,14 @@ Weight sets line thickness and opacity, and decides which labels stay visible (t
 | `weights.criticality` | criticality per pipeline edge |
 | `weights.label_top_k` | number of edge labels always shown |
 | `simulator.*` | arrival rate, tier/risk mix, stage and tool latency (p50/p95, lognormal), model TTFT and throughput, token counts, fail rate per tier, thresholds, scenarios |
+| `simulator.media.share`, `media.kinds.<kind>.{weight, detect_span, branches, vision}` | share of media requests; per kind, the Modality span name, the extraction branches it runs after Modality, and whether vision models answer it |
+| `simulator.media.vision_extra_tokens_in` | extra input tokens for an image or frames |
+| `simulator.vision_role`, `simulator.vision_node` | tier → vision model role (`medium` / `large`) and the graph node it is drawn on (`vision_medium` / `vision_large`) |
+| `simulator.verifier_tiers` | tiers at which the verifier runs |
+| `simulator.stages.{ocr, keyframes, asr}` | latency and cost of the media branches |
+| `extra_roles.<role>` | empty since the merge: all roles come from models.yaml (`roles` and `extra_roles`). The old UI roles were renamed to models.yaml's: `vision_medium` -> `medium`, `vision_large` -> `large`, `verifier_t1` -> `medium`, `verifier_vision` -> `vision_verifier` |
+| `simulator.verifier_for` | generator graph node → verifier role, always a different family (D-008): small → `medium`, medium/large → `verifier`, vision_medium/vision_large → `vision_verifier` |
+| `simulator.scenarios.<id>.media` | pins the media kind for a scenario (`image`, `video`, `audio` scenarios) |
 | `simulator.estimator.measured_from` | `train_lgbm`: use the latest run's measured `router_total` |
 
 Config edits apply live: the dev server watches `config/base/`.

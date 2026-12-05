@@ -1,0 +1,115 @@
+"""Every type that crosses a module boundary (docs/09). One file per stage."""
+
+from neuroroute.core.contracts.confidence import (
+    FAIL_SCORE,
+    PASS_SCORE,
+    ConfidenceReport,
+    SignalValue,
+    VerifierVerdict,
+)
+from neuroroute.core.contracts.decision import Attempt, Decision
+from neuroroute.core.contracts.draft import Draft, LogprobStats, ReplayRecord, ToolResult
+from neuroroute.core.contracts.enums import (
+    Difficulty,
+    Domain,
+    LatencySource,
+    Modality,
+    Risk,
+    RunMode,
+    SpanKind,
+    Status,
+    Tier,
+    TierField,
+    ToolName,
+    VerdictLabel,
+)
+from neuroroute.core.contracts.graded import Graded
+from neuroroute.core.contracts.ingest import ExtractedText, IngestedImage, IngestResult
+from neuroroute.core.contracts.model import (
+    Completion,
+    ContentPart,
+    ImagePart,
+    ImageUrl,
+    Message,
+    Prompt,
+    TextPart,
+    ToolCall,
+    ToolSpec,
+    Usage,
+)
+from neuroroute.core.contracts.plan import (
+    Budget,
+    CostEstimate,
+    ExecutionPlan,
+    PlanNode,
+    TierChoice,
+    VisionChoice,
+)
+from neuroroute.core.contracts.request import Attachment, Request
+from neuroroute.core.contracts.signals import GateResult, Signals
+from neuroroute.core.contracts.trace import (
+    TRACE_SCHEMA_VERSION,
+    RequestStart,
+    Response,
+    Span,
+    Trace,
+)
+from neuroroute.core.contracts.verdict import ComplexityVerdict, RiskAssessment, TierOdds
+
+__all__ = [
+    "FAIL_SCORE",
+    "PASS_SCORE",
+    "TRACE_SCHEMA_VERSION",
+    "Attachment",
+    "Attempt",
+    "Budget",
+    "Completion",
+    "ComplexityVerdict",
+    "ConfidenceReport",
+    "ContentPart",
+    "CostEstimate",
+    "Decision",
+    "Difficulty",
+    "Domain",
+    "Draft",
+    "ExecutionPlan",
+    "ExtractedText",
+    "GateResult",
+    "Graded",
+    "ImagePart",
+    "ImageUrl",
+    "IngestResult",
+    "IngestedImage",
+    "LatencySource",
+    "LogprobStats",
+    "Message",
+    "Modality",
+    "PlanNode",
+    "Prompt",
+    "ReplayRecord",
+    "Request",
+    "RequestStart",
+    "Response",
+    "Risk",
+    "RiskAssessment",
+    "RunMode",
+    "SignalValue",
+    "Signals",
+    "Span",
+    "SpanKind",
+    "Status",
+    "TextPart",
+    "Tier",
+    "TierChoice",
+    "TierField",
+    "TierOdds",
+    "ToolCall",
+    "ToolName",
+    "ToolResult",
+    "ToolSpec",
+    "Trace",
+    "Usage",
+    "VerdictLabel",
+    "VerifierVerdict",
+    "VisionChoice",
+]

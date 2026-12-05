@@ -1,0 +1,149 @@
+# DRAFT — pending user review
+#
+# V0 tool detection (pipeline/estimator/heuristic.py, HeuristicToolPredictor). Every
+# example prompt below is hand-written and unreviewed.
+#
+# Per tool, independently (multi-label, not softmax):
+#   p_rule     = rule_probability[tool] if a lexicon.yaml rule for the tool matches, else 0
+#   p_examples = sigmoid((sim_tool - max(sim_no_tool, sim_other_tools) - knn.margin_center)
+#                         / knn.margin_scale)                       (user decision Q-A2-2)
+#                where sim_X = mean cosine of the knn.top_k nearest examples of X
+#   P(tool)    = max(p_rule, p_examples)                     (user decision Q-A2-2)
+# The encoder is the one configured in risk_examples.yaml (`encoder`).
+
+rule_probability:
+  calculator: 0.90                        # approved 2026-12-05
+  clock: 0.90                             # approved 2026-12-05
+  doc_search: 0.85                        # approved 2026-12-05
+  web_search: 0.80                        # approved 2026-12-05
+
+knn:
+  top_k: 3                                # approved 2026-12-05
+  # Chosen from leave-one-out on THESE examples (not the test set), margin against
+  # max(no-tool, other tools): own-tool p10 calculator 0.011, clock 0.117, doc_search 0.010,
+  # web_search -0.071; other-prompt p90 -0.06 to 0.00. web_search examples sit close to the
+  # others, so its nearest-example signal is weak and its rules carry it.
+  margin_center: 0.0                      # approved 2026-12-05 (margin at which p = 0.5)
+  margin_scale: 0.015                     # approved 2026-12-05 (sigmoid width)
+
+examples:
+  calculator:
+    - "what's 15% of 240"
+    - "how much is 1234 times 5678"
+    - "what is 3.75 divided by 0.125"
+    - "calculate the square root of 2025"
+    - "convert 72 fahrenheit to celsius"
+    - "how many kilometers is 26.2 miles"
+    - "split a $187.40 bill between 6 people with an 18% tip"
+    - "what's 2 to the power of 32"
+    - "how many pounds is 68 kg"
+    - "if I save 450 a month for 3 years how much do I have"
+    - "what's the monthly payment on a 20000 loan at 7% over 5 years"
+    - "what is 17 squared minus 4 cubed"
+    - "how many seconds are in 3.5 days"
+    - "a shirt costs 40 dollars and is 35 percent off, what's the price"
+    - "average of 82, 91, 77 and 88"
+    - "how many megabytes is 3.2 gigabytes"
+
+  clock:
+    - "what time is it in Tokyo right now"
+    - "what's today's date"
+    - "what day of the week is it"
+    - "how many days until Christmas"
+    - "if it's 3pm in London what time is it in New York"
+    - "what's the date 90 days from today"
+    - "how long ago was January 1st 2020 in days"
+    - "what time zone is Sydney in"
+    - "what's the current time in UTC"
+    - "what day of the week will March 3rd next year be"
+    - "is it morning or evening in Los Angeles now"
+    - "how many weeks until the end of the year"
+    - "what's 9am IST in Pacific time"
+    - "what will the date be in 6 weeks"
+    - "how many hours between 10:30 and 18:15"
+
+  doc_search:
+    - "how does NeuroRoute decide which tier to use"
+    - "what is the T2 latency budget in our design"
+    - "why did we choose tool calls instead of RAG"
+    - "what does decision D-008 say about the verifier"
+    - "how does the escalation controller decide to abstain"
+    - "what signals feed the confidence score in our pipeline"
+    - "what is in the ComplexityVerdict data contract"
+    - "how is the V2 estimator supposed to be trained"
+    - "what are the open questions in the decision log"
+    - "where should a new tool implementation go in the repo"
+    - "what are the coding rules for timeouts and spans in this project"
+    - "how does the benchmark compare against always-large"
+    - "what is Jev and how does our project use it"
+    - "what are the five things that are easy to get wrong in this system"
+    - "how is cost tracked per span in NeuroRoute"
+
+  web_search:
+    - "what's the latest news about the Mars sample return mission"
+    - "who won the football match last night"
+    - "what's the weather forecast for Mumbai this weekend"
+    - "current price of Apple stock"
+    - "what is the USD to INR exchange rate today"
+    - "who is the current CEO of OpenAI"
+    - "what movies are in theaters this week"
+    - "has the new iPhone been released yet"
+    - "what were the results of yesterday's election"
+    - "is Gmail down right now"
+    - "what's trending on the internet today"
+    - "latest version of Python released"
+    - "what did the Fed announce about interest rates this month"
+    - "find reviews of the restaurant Bombay Canteen"
+    - "what is the population of Lagos in 2026"
+
+no_tool_examples:
+  - "hi there"
+  - "thanks, that helped"
+  - "what is the capital of France"
+  - "write a limerick about routing"
+  - "explain recursion to a five year old"
+  - "translate 'good morning' into Spanish"
+  - "summarize the plot of Romeo and Juliet"
+  - "what's the difference between a list and a tuple in Python"
+  - "give me three names for a coffee shop"
+  - "write a haiku about autumn rain"
+  - "why is the sky blue"
+  - "how do vaccines train the immune system, in general terms"
+  - "what does photosynthesis produce"
+  - "rewrite this sentence to sound more formal: we gotta fix this asap"
+  - "who wrote Pride and Prejudice"
+  - "what is a black hole"
+  - "suggest a name for my cat"
+  - "tell me a joke about programmers"
+  - "explain the difference between weather and climate"
+  - "write a short birthday message for my sister"
+  - "how does a hash map work"
+  - "what are the main causes of the French Revolution"
+  - "is a tomato a fruit or a vegetable"
+  - "give me tips for a job interview"
+  - "write a python function that reverses a string"
+  - "what is the meaning of the word ephemeral"
+  - "describe the water cycle"
+  - "how do I politely decline a meeting invite"
+  - "what's a good stretching routine before running"
+  - "explain what an API is"
+  - "write a product description for a bamboo toothbrush"
+  - "what rhymes with orange"
+  - "compare cats and dogs as pets"
+  - "what is the theory of relativity in simple words"
+  - "how do I center a div in CSS"
+  - "write an apology email for missing a deadline"
+  - "what language is spoken in Brazil"
+  - "explain what a neural network is"
+  - "what's a synonym for happy"
+  - "plan a three day itinerary for Rome"
+  - "how should I structure an essay introduction"
+  - "who painted the Mona Lisa"
+  - "what is the difference between affect and effect"
+  - "give me a recipe idea using chickpeas"
+  - "explain the rules of chess briefly"
+  - "what is object oriented programming"
+  - "draft a tweet announcing our product launch"
+  - "why do cats purr"
+  - "convert this paragraph into bullet points: the meeting covered budget, hiring and timelines"
+  - "good night"

@@ -9,7 +9,12 @@ const REPLAY_S = 1.6;
 
 function spanLabel(s: Span): string {
   const node = nodeForSpan(s);
-  const base = node === "tools" ? `tool · ${(s.meta?.tool as string) ?? s.name}` : (NODES.find((n) => n.id === node)?.label ?? node);
+  const base =
+    node === "tools"
+      ? `tool · ${(s.meta?.tool as string) ?? s.name}`
+      : node === "verifier" && s.meta?.verifier_model
+        ? `verifier · ${s.meta.verifier_model.split("/").pop()}`
+        : (NODES.find((n) => n.id === node)?.label ?? node);
   return s.attempt > 0 ? `${base} · attempt ${s.attempt}` : base;
 }
 

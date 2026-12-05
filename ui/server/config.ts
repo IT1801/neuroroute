@@ -16,7 +16,19 @@ export interface Scenario {
   risk: Risk;
   fail?: Tier[];
   tools?: string[];
+  /** Key of simulator.media.kinds; pins the media branch for this request. */
+  media?: string;
   text: string;
+}
+
+export interface MediaKind {
+  weight: number;
+  /** Span name of the Modality detection step (e.g. media_sniff, image_prep). */
+  detect_span: string;
+  /** Extraction branches that run in parallel after Modality and feed Signals. */
+  branches: string[];
+  /** Answered by the vision models (simulator.vision_role) instead of the text tiers. */
+  vision: boolean;
 }
 
 export interface SimConfig {
@@ -25,17 +37,33 @@ export interface SimConfig {
   max_arrivals_per_second: number;
   tier_mix: Record<Tier, number>;
   risk_mix: Record<Risk, number>;
-  modality_share: number;
+  media: { share: number; kinds: Record<string, MediaKind>; vision_extra_tokens_in: number };
+  /** Tier -> models.yaml role answering vision requests. */
+  vision_role: Record<Exclude<Tier, "T0">, string>;
+  /** Tier -> graph node the vision answer is drawn on (tiers.yaml vision_graph_node). */
+  vision_node: Record<Exclude<Tier, "T0">, string>;
+  verifier_tiers: Tier[];
   speculative_share: number;
   estimator: Dist & { name: string; label: string; measured_from?: string; usd: number };
   stages: Record<
-    "ingest" | "signals" | "modality" | "cache" | "planner" | "confidence" | "escalation",
+    | "ingest"
+    | "signals"
+    | "modality"
+    | "ocr"
+    | "keyframes"
+    | "asr"
+    | "cache"
+    | "planner"
+    | "confidence"
+    | "escalation",
     Dist
   >;
   tools: Record<string, Dist & { weight: number }>;
   tool_use: Partial<Record<Tier, number>>;
   max_tools: number;
   models: Record<string, { ttft_p50_ms: number; ttft_p95_ms: number; tokens_per_s: number }>;
+  /** Generator graph node -> the verifier role that checks it (D-008: a different family). */
+  verifier_for: Record<string, string>;
   tokens_in: { p50: number; p95: number };
   tokens_out: Record<string, number>;
   fail_rate: Partial<Record<Tier, number>>;
@@ -99,12 +127,25 @@ export function loadConfig(repoRoot: string): DagUiConfig {
   const modelsYaml = readYaml(path.join(repoRoot, "config/base/models.yaml"));
 
   const models: Record<string, ModelInfo> = {};
-  for (const [role, m] of Object.entries<any>(modelsYaml.roles ?? {})) {
+  // models.yaml `roles` (SPROUT tier models) and `extra_roles` (e.g. vision_verifier).
+  for (const [role, m] of Object.entries<any>({ ...(modelsYaml.extra_roles ?? {}), ...(modelsYaml.roles ?? {}) })) {
     models[role] = {
       model: m.model,
       family: m.family,
       price_in_per_mtok: m.price_in_per_mtok,
       price_out_per_mtok: m.price_out_per_mtok,
+    };
+  }
+  // Roles models.yaml does not define yet (dag_ui.yaml `extra_roles`). models.yaml wins
+  // once it has the role. `price_as` borrows a models.yaml role's prices.
+  for (const [role, m] of Object.entries<any>(ui.extra_roles ?? {})) {
+    if (models[role]) continue;
+    const base = m.price_as ? models[m.price_as] : undefined;
+    models[role] = {
+      model: m.model,
+      family: m.family,
+      price_in_per_mtok: m.price_in_per_mtok ?? base?.price_in_per_mtok ?? 0,
+      price_out_per_mtok: m.price_out_per_mtok ?? base?.price_out_per_mtok ?? 0,
     };
   }
 

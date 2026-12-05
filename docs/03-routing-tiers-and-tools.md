@@ -255,3 +255,70 @@ Row 5 is the row to show a judge. A fixed small-model pipeline answers it cheapl
 possibly dangerously; a fixed large-model pipeline answers it expensively without current
 drug-interaction data. NeuroRoute spends the most on it *and* gives it a tool *and*
 verifies it — because risk, not apparent difficulty, drove the decision.
+
+## Implementation: the V0 tool layer
+
+> Added with the first tool code. Every number in `config/base/tools.yaml` was approved by
+> the user on 2026-12-05. Merge: the executor's `Tool` is this protocol (re-exported from
+> `pipeline/executor/base.py`); the model sees `schema["description"]` and
+> `schema["parameters"]`. Prefetch arguments reach the executor through Agent 1's
+> `PrefetchPlanner` protocol via `pipeline/planner/prefetch.py:ArgumentPrefetchPlanner`.
+> A tool's cost is billed once (its own child span), not again on the executor span. Open questions are tracked as Q-A2-n in the build
+> report until they get D-0NN entries.
+
+**Code.** `providers/tools/base.py` holds the `Tool` protocol and `BaseTool`, the shared
+`run()` wrapper. It validates arguments with a pydantic model per tool, opens one span
+(`kind=tool`, `meta.node="tools"`, `meta.tool`, `meta.args_sha`) and applies the timeout,
+which is `min(timeout_ms, time left before ctx.deadline)`. Every failure becomes
+`ToolResult(ok=False, error=…)`: bad arguments, timeout, `ToolFailure`, or an unexpected
+bug. `providers/tools/registry.py` builds the enabled tools from config, and
+`registry.function_schemas()` returns provider-neutral function declarations
+(`{name, description, parameters}`) for native function calling.
+
+One change from the protocol above: `cost_usd` and `timeout_ms` are instance properties
+read from config, not `ClassVar`s, because timeouts must come from config
+([06](06-coding-patterns.md#rule-6--everything-external-is-async-with-an-explicit-timeout)).
+The protocol also gains `prefetch_safe`.
+
+| Tool | Implementation |
+|---|---|
+| `calculator` | A hand-written recursive-descent parser (`impls/_calc_parser.py`), with no `eval`, `exec` or `ast`. Supports `+ - * / ^ ( )`, percentages with phone-calculator rules (user decision: `240 + 10%` = 264, `240 - 10%` = 216, `15% of 240` = 36, a bare `15%` elsewhere = 0.15), `sqrt abs round floor ceil log(10) ln exp sin cos tan min max`, `pi e tau`, thousands separators and a leading currency symbol. Unit conversion is written `<expr> <unit> to|in|into|as <unit>`, and the unit table is config data. |
+| `clock` | `now`, `convert`, `add`, `diff` over IANA timezones (stdlib `zoneinfo`). "Now" comes from `ctx.clock`, so tests and replays control it. With no timezone in the call, the request's `client_hints[timezone_hint_key]` is used, else UTC (user decision). |
+| `doc_search` | BM25 (Okapi) over `docs/*.md`, split into passages at headings up to level 3. Headings inside code fences are ignored. Returns the file, the heading path (`A > B > C`), the score and the text. The index is built at boot. |
+| `web_search` | `ddgs`, no key. Backends are tried in order (user decision): DuckDuckGo, then ddgs `auto` (multi-engine) if DuckDuckGo errors, is blocked or returns nothing. The value is `{backend, results, fallback_errors}`; the answering backend is also in span meta. All attempts share one timeout. If every backend fails, the result is `ok=False`. Record/replay (user decision): `ddgs` does not use httpx, so `CassetteWebBackend` wraps the backend. Calls are keyed by sha256(query, max_results, backend, region, safesearch) and stored under `cassette_dir`. A replay miss is `ok=False`, never a live call. |
+
+**Prefetch.** `pipeline/planner/prefetch.py` exposes two functions.
+`plan_prefetch(predictions, text, tools, cfg)` keeps a tool when it is predicted at
+`≥ prefetch.min_probability`, is registered and `prefetch_safe`, and has an argument
+builder. `prefetch(calls, tools, ctx)` runs all calls in one `asyncio.TaskGroup` and returns
+one `ToolResult` per call, in order. Argument builders (user decision): `doc_search`/`web_search` use the request text as the
+query. `calculator` uses the longest span matched by `prefetch.calculator_patterns`, and is
+prefetched only when one is found. `clock` has no builder and is never prefetched; the
+model can still call it through native function calling.
+
+### `config/base/tools.yaml` keys
+
+| Key | Meaning |
+|---|---|
+| `tools.<name>.enabled` | register the tool at boot |
+| `tools.<name>.timeout_ms` | per-call timeout (bounded by the request deadline) |
+| `tools.<name>.cost_usd` | marginal price per call, recorded on span and result |
+| `tools.<name>.prefetch_safe` | the planner may run it before the model turn |
+| `tools.calculator.max_expression_chars` | longer expressions are rejected |
+| `tools.calculator.max_abs_exponent` | largest exponent magnitude allowed in `^` |
+| `tools.calculator.max_abs_result` | largest magnitude of any intermediate or final value |
+| `tools.calculator.significant_digits` | float results are rounded to this many significant digits |
+| `tools.calculator.units.<dimension>.<symbol>` | `{factor, offset, aliases}`: `base = value * factor + offset` |
+| `tools.clock.default_timezone` | timezone used when neither the call nor the client hint gives one |
+| `tools.clock.timezone_hint_key` | `client_hints` key carrying the caller's timezone |
+| `tools.doc_search.corpus_dir`, `corpus_glob` | the corpus (relative to the repo root) |
+| `tools.doc_search.max_heading_level` | split passages at headings up to this level |
+| `tools.doc_search.top_k` | passages returned |
+| `tools.doc_search.bm25_k1`, `bm25_b` | BM25 parameters |
+| `tools.doc_search.max_passage_chars` | passage text is truncated to this |
+| `tools.web_search.max_results`, `snippet_max_chars` | result count and snippet length |
+| `tools.web_search.backends` | ddgs backends, tried in order |
+| `tools.web_search.region`, `safesearch` | passed to `ddgs` |
+| `tools.web_search.cassette_dir` | record/replay store (mode from `NEUROROUTE_CASSETTE`) |
+| `prefetch.min_probability` | prefetch threshold on `P(tool needed)` |
+| `prefetch.calculator_patterns` | regexes for the arithmetic span used as calculator prefetch argument |

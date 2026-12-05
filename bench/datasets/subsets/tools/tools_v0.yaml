@@ -1,0 +1,102 @@
+# DRAFT — pending user review
+#
+# Labelled tool-detection test set for V0 (bench/eval_detectors.py). Hand-written,
+# unreviewed. Labels are the set of tools a good answer needs ([] = no tool).
+# None of these prompts appear in config/base/tool_examples.yaml.
+# Counts: 20 calculator-only, 12 clock-only, 12 doc_search-only, 14 web_search-only,
+# 12 two-tool, 12 no-tool = 82.
+
+items:
+  # --- calculator ---------------------------------------------------------------
+  - {text: "what is 18.5% of 3,420", tools: [calculator]}
+  - {text: "multiply 987 by 654", tools: [calculator]}
+  - {text: "how much is 12 cubed", tools: [calculator]}
+  - {text: "convert 5 miles to km", tools: [calculator]}
+  - {text: "how many ounces in 2.5 pounds", tools: [calculator]}
+  - {text: "what's 1500 divided by 7, to two decimals", tools: [calculator]}
+  - {text: "if a car does 14 km per litre, how many litres for 630 km", tools: [calculator]}
+  - {text: "what is the square root of 7921", tools: [calculator]}
+  - {text: "my rent went from 1800 to 2050, what percent increase is that", tools: [calculator]}
+  - {text: "how many minutes are in a 7.5 hour shift", tools: [calculator]}
+  - {text: "40 degrees celsius in fahrenheit", tools: [calculator]}
+  - {text: "a recipe needs 350 grams of flour, how many cups is that if a cup is 125 grams", tools: [calculator]}
+  - {text: "what's 2^20", tools: [calculator]}
+  - {text: "if I earn 62,000 a year, what's that per hour at 40 hours a week", tools: [calculator]}
+  - {text: "sum of 145, 389, 912 and 77", tools: [calculator]}
+  - {text: "what is 0.075 times 1.2 million", tools: [calculator]}
+  - {text: "how many GB is 7300 MB", tools: [calculator]}
+  - {text: "a 12 inch pizza vs two 8 inch pizzas, which has more area", tools: [calculator]}
+  - {text: "what's 345 - 278 + 1023", tools: [calculator]}
+  - {text: "how much tip is 20 percent on 86 dollars", tools: [calculator]}
+
+  # --- clock --------------------------------------------------------------------
+  - {text: "what time is it in Berlin", tools: [clock]}
+  - {text: "what's the date today", tools: [clock]}
+  - {text: "how many days are left until new year", tools: [clock]}
+  - {text: "what day of the week was 4 July 1976", tools: [clock]}
+  - {text: "it's 11pm in Delhi, what time is it in San Francisco", tools: [clock]}
+  - {text: "what's the date 45 days from now", tools: [clock]}
+  - {text: "how many weeks since 1 March this year", tools: [clock]}
+  - {text: "is it daytime in Singapore right now", tools: [clock]}
+  - {text: "what is the UTC offset of Kathmandu", tools: [clock]}
+  - {text: "what time will it be 8 hours from now", tools: [clock]}
+  - {text: "how long until Friday 5pm", tools: [clock]}
+  - {text: "which day is it today", tools: [clock]}
+
+  # --- doc_search ---------------------------------------------------------------
+  - {text: "what does our design say about the T3 verifier model family", tools: [doc_search]}
+  - {text: "why is there no RAG subsystem in NeuroRoute", tools: [doc_search]}
+  - {text: "what is decision D-004 about", tools: [doc_search]}
+  - {text: "how should errors be handled according to the coding patterns doc", tools: [doc_search]}
+  - {text: "what are the four tiers and their latency budgets in this project", tools: [doc_search]}
+  - {text: "how does the planner prefetch tools before the model turn", tools: [doc_search]}
+  - {text: "what is the purpose of the cassette record and replay layer", tools: [doc_search]}
+  - {text: "which baselines does our benchmark plan compare against", tools: [doc_search]}
+  - {text: "what fields does a Span carry in NeuroRoute telemetry", tools: [doc_search]}
+  - {text: "how does best_of history work during escalation", tools: [doc_search]}
+  - {text: "what's the plan for training the V2 encoder heads", tools: [doc_search]}
+  - {text: "where do config files live in the repo structure", tools: [doc_search]}
+
+  # --- web_search ---------------------------------------------------------------
+  - {text: "who won the Formula 1 race last weekend", tools: [web_search]}
+  - {text: "what is Tesla's share price today", tools: [web_search]}
+  - {text: "any news on the cyclone hitting Odisha", tools: [web_search]}
+  - {text: "what's the weather like in Bengaluru tomorrow", tools: [web_search]}
+  - {text: "who is the prime minister of the UK now", tools: [web_search]}
+  - {text: "what's the newest Llama model Meta released", tools: [web_search]}
+  - {text: "how much does a PlayStation 5 cost on Amazon right now", tools: [web_search]}
+  - {text: "is there a train strike in Paris this week", tools: [web_search]}
+  - {text: "what are the opening hours of the Louvre this month", tools: [web_search]}
+  - {text: "what's the euro to dollar rate", tools: [web_search]}
+  - {text: "find the official website for the SpectoV hackathon", tools: [web_search]}
+  - {text: "what was the final score in the India vs Australia test", tools: [web_search]}
+  - {text: "has the James Webb telescope found anything new lately", tools: [web_search]}
+  - {text: "what are people saying about the new MacBook reviews", tools: [web_search]}
+
+  # --- two tools ----------------------------------------------------------------
+  - {text: "what's 100 dollars in rupees at today's exchange rate", tools: [web_search, calculator]}
+  - {text: "how many days until the next full moon", tools: [web_search, clock]}
+  - {text: "Apple's current stock price times 25 shares", tools: [web_search, calculator]}
+  - {text: "if it's 9am in Tokyo now, how many hours until the market opens in New York", tools: [clock, calculator]}
+  - {text: "how many hours old am I if I was born on 2000-02-29", tools: [clock, calculator]}
+  - {text: "what's the current Bitcoin price and what would 0.35 BTC be worth", tools: [web_search, calculator]}
+  - {text: "what time is it now in the city hosting the next Olympics", tools: [web_search, clock]}
+  - {text: "our T2 latency budget times 1.5, in seconds", tools: [doc_search, calculator]}
+  - {text: "how long ago was decision D-013 made, in days", tools: [doc_search, clock]}
+  - {text: "compare NeuroRoute's tool-over-RAG choice with how recent papers do retrieval", tools: [doc_search, web_search]}
+  - {text: "what is today's temperature in Chicago converted to celsius", tools: [web_search, calculator]}
+  - {text: "how many days until the next Apple product event", tools: [web_search, clock]}
+
+  # --- no tool ------------------------------------------------------------------
+  - {text: "hello! how are you", tools: []}
+  - {text: "write a poem about the ocean", tools: []}
+  - {text: "what is the boiling point of water at sea level", tools: []}
+  - {text: "explain what a for loop does", tools: []}
+  - {text: "give me a fun fact about octopuses", tools: []}
+  - {text: "how do I say thank you in Japanese", tools: []}
+  - {text: "summarize the idea of supply and demand", tools: []}
+  - {text: "write a SQL query that counts users by country", tools: []}
+  - {text: "what's the plural of cactus", tools: []}
+  - {text: "suggest a title for my blog post about gardening", tools: []}
+  - {text: "who discovered penicillin", tools: []}
+  - {text: "what does HTTP stand for", tools: []}

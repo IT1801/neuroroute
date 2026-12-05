@@ -217,3 +217,141 @@ Decided in advance, so we react to data rather than to panic:
 That last row is the one to watch for. A good aggregate number with a broken high-risk
 bucket is worse than a mediocre honest result, because it is the failure a judge will find
 by asking one pointed question.
+
+## Harness (bench/)
+
+Built for the 6 Dec submission. The values in `config/environments/bench.yaml` were
+approved by the user on 2026-12-05. `pipeline.factory` is `neuroroute.runtime:bench_pipeline`
+(Agent 1's runtime): the request text is the SPROUT prompt; `escalation=False` applies a
+config-level override (every tier `max_escalations: 0`); both NeuroRoute policies run with
+the T0 answer cache off (a cached answer has no stored SPROUT score and would flatter cost).
+In REPLAY the NeuroRoute verifier is a stand-in that reads SPROUT's judge score, so its
+escalation numbers are an upper bound, not a result (the report says so).
+
+### What runs
+
+| Policy id | docs/08 | How |
+|---|---|---|
+| `B0_always_T3` | B0 | every prompt straight to the T3 model (GPT-4o), no pipeline |
+| `B1_always_T1` | B1 | every prompt straight to the T1 model (Llama 3.1 8B) |
+| `B2_random` | B2 | NeuroRoute's tier **counts** copied exactly, assignment shuffled (seeded); each prompt answered directly by its tier's model |
+| `neuroroute_no_escalation` | — | the pipeline routed once, no verifier-driven re-plan |
+| `neuroroute` | NeuroRoute | the full pipeline |
+
+B3 (oracle) is not in this harness's headline. `training/train_tier.py` already reports
+it on the full eval split.
+
+**Sample.** 300 prompts from SPROUT's `eval` split, with near-duplicates of train rows
+removed (same rows as training's eval numbers). Stratified by SPROUT source, using
+proportional allocation (largest remainder) and a floor of `min_per_source`. The sampled
+ids are written to `sample.jsonl` in every run.
+
+**Two modes.**
+
+| | REPLAY | LIVE |
+|---|---|---|
+| Answers | SPROUT's stored answers | OpenRouter calls (cached in `live.cache_dir`) |
+| Quality | SPROUT's stored score for the model that produced the answer (`Response.final_model`) | `judge.model` with the frozen `training/configs/judge_prompt.md`, one answer per call |
+| Cost | stored tokens × `config/base/models.yaml` prices, output tokens capped at `live.answer_max_tokens` | as billed (`usage.cost`) |
+| Latency | **ESTIMATED**: `ttft_ms + capped out_tokens / output_tokens_per_s` (models.yaml role `latency`, shared with the pipeline) | measured wall-clock |
+| Cost | free | refuses to start if the upper-bound estimate is above `live.max_usd`. Stops sending new calls once actual spend reaches it. |
+
+Every table and chart states its mode. Replay latency is labelled "(est.)".
+
+**Metrics per policy:**
+
+- Mean judge score and pass rate (score ≥ 0.8). The headline counts an abstention as 0.
+- The same two numbers with abstentions graded on the answer they returned ("abstentions
+  judged" column)
+- Δ score vs B0 (paired bootstrap)
+- Cost per 1k requests and cost ratio vs B0
+- p50/p95 latency
+- Final-tier mix
+- Escalation rate
+- Abstain rate
+- Per-source quality
+
+All have 95% percentile-bootstrap CIs (`stats.*`).
+
+Unscored items are excluded from quality and counted. They include call errors, judge
+failures, and replay responses whose `final_model` has no stored answer.
+
+**Token cap.** SPROUT's stored answers include runaway generations up to 8196 output tokens
+(about 8% of Llama 3.1 8B answers). LIVE stops at `live.answer_max_tokens`, so REPLAY costs
+and estimated latencies cap stored output tokens there too. The report counts capped
+answers per policy. The live spend estimate uses the same cap.
+
+### Pipeline seam
+
+`bench/pipeline.py` defines `PipelineBinding` (`make_request`, `make_context`,
+`async run(request, ctx)`). `pipeline.factory: "module:function"` names a function
+`build(mode, escalation) -> PipelineBinding`. Until it is set, both NeuroRoute policies and
+B2 are reported as *not run*, never dropped silently. Only the docs/09 `Response` fields
+in `bench.contracts.ResponseView` are read, including `final_model` and `final_tier`: the
+model and tier that produced `text`, which may be an earlier attempt (`best_of`).
+
+- **REPLAY scoring:** SPROUT's stored score for `final_model` on this item. It falls back
+  to `final_tier` only when `final_model` is absent.
+- **Text check:** the response text is compared with that stored answer. A mismatch is
+  flagged (`n_text_mismatch`), not used for scoring.
+- **Abstentions:** an abstaining Response still returns its draft, so it can be graded for
+  the "abstentions judged" column.
+
+### Run
+
+```bash
+python -m bench.run --mode replay --data-root <checkout with training/cache>
+python -m bench.run --mode live --dry-run        # spend estimate only, no key needed
+python -m bench.run --mode live --limit 5        # paid pilot
+python -m bench.run --mode live                  # full run, cap-checked
+python -m bench.report runs/bench-<name>-<ts>/report.json   # markdown for the README
+python -m bench.charts runs/bench-<name>-<ts>               # re-render charts
+```
+
+The output goes to `runs/bench-<name>-<ts>/`:
+
+- `report.json`
+- `report.md`
+- `scores.jsonl` (per item and policy)
+- `sample.jsonl`
+- `meta.json` (resolved config, models.yaml snapshot, git SHA, seeds)
+- `charts/` (cost–quality scatter, latency CDF, tier mix by source, reliability diagram). The escalation Sankey is not built yet.
+
+### Judge spot-check
+
+LIVE grades one answer per call with the training judge, which is a user decision in
+place of listwise judging. The spot-check is the credibility step that goes with it:
+
+```bash
+python -m bench.spotcheck make  runs/bench-<name>-<ts>   # spotcheck.csv: ~30 random judged answers
+# a human fills human_agrees with y / n (and optionally human_note)
+python -m bench.spotcheck agree runs/bench-<name>-<ts>   # spotcheck_agreement.json
+```
+
+- **The sheet:** each row shows the question, reference, answer, judge score and pass/fail
+  verdict. Each distinct (item, answer) pair appears once.
+- **Blinding:** the sheet never says which policy produced an answer. That mapping is in
+  `spotcheck_key.csv`.
+- **The output:** `agree` reports overall agreement, agreement separately on judge-pass and
+  judge-fail rows, and Cohen's kappa between the judge and the human's implied verdict.
+- **REPLAY runs:** the judge being checked is SPROUT's, and the sheet's `judge` column says
+  so.
+
+In LIVE, B0, B1 and B2 call the raw tier models directly, not the pipeline with a forced
+tier. This is a user decision.
+
+### Config keys (`config/environments/bench.yaml`, under `bench:`)
+
+| Key | Meaning |
+|---|---|
+| `data.root`, `labels_path`, `eval_parquet_glob`, `split` | read-only SPROUT data; `--data-root` overrides `root` |
+| `data.exclude_near_dups`, `near_dup_dir` | drop eval rows near-duplicating train (mask chosen by row count) |
+| `sample.n`, `seed`, `method`, `min_per_source` | the 300-prompt sample |
+| `tiers`, `models_config` | tier → role → model and prices |
+| `quality.pass_threshold` | pass = score ≥ threshold. Abstentions: 0 in the headline, graded in the second column. |
+| `stats.bootstrap_resamples`, `bootstrap_seed`, `ci_level` | bootstrap CIs |
+| `random_router.seed`, `match_on`, `t0_maps_to` | B2 assignment |
+| `pipeline.factory`, `concurrency`, `timeout_s` | pipeline seam |
+| `live.*` | OpenRouter transport, spend cap `max_usd`, cache dir |
+| `judge.*` | judge model, prompt path, prices for the estimate |
+| `spotcheck.n`, `spotcheck.seed` | size and seed of the spot-check sheet |

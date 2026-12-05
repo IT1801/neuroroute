@@ -28,6 +28,15 @@ training:
     "train_lgbm->artifacts": 0.6
 
 # ---------------------------------------------------------------------------
+# Model roles: all from config/base/models.yaml (`roles` and `extra_roles`). The UI-only
+# roles this file used to add were renamed to models.yaml's names at the merge:
+# vision_medium -> medium, vision_large -> large (the vision nodes are separate graph
+# nodes running the same models, tiers.yaml `vision_graph_node`), verifier_t1 -> medium,
+# verifier_vision -> vision_verifier. `extra_roles` here is still read (models.yaml wins)
+# but should stay empty.
+extra_roles: {}
+
+# ---------------------------------------------------------------------------
 # Edge weight (priority) = traffic * w_traffic + cost * w_cost + risk * w_risk
 #   traffic  share of requests that traversed the edge
 #   cost     edge's share of total USD
@@ -40,6 +49,7 @@ weights:
   # Edges that matter for safety even when traffic is low.
   criticality:
     "large->verifier": 0.8
+    "vision_large->verifier": 0.8   # approved 2026-12-05
     "verifier->confidence": 0.8
     "confidence->escalation": 1.0
     "escalation->planner": 1.0
@@ -60,7 +70,24 @@ simulator:
   # Tier the estimator picks on the first pass (risk can override, D-003).
   tier_mix: {T0: 0.20, T1: 0.45, T2: 0.25, T3: 0.10}
   risk_mix: {none: 0.45, low: 0.30, medium: 0.15, high: 0.08, critical: 0.02}
-  modality_share: 0.08
+  # Media requests: Ingest -> Modality (detection: sniff / ffprobe, media_fetch,
+  # image_prep; span name `detect_span`) -> each kind's `branches` in parallel -> Signals.
+  # A kind with no branches goes Modality -> Signals. `vision: true` kinds are answered
+  # by the vision models below.
+  media:
+    share: 0.12                  # approved 2026-12-05
+    vision_extra_tokens_in: 900  # approved 2026-12-05 (image/frame tokens)
+    kinds:
+      image: {weight: 0.55, detect_span: image_prep, branches: [ocr], vision: true}              # approved 2026-12-05
+      video: {weight: 0.20, detect_span: media_sniff, branches: [keyframes, asr], vision: true}  # approved 2026-12-05
+      audio: {weight: 0.25, detect_span: media_sniff, branches: [asr], vision: false}            # approved 2026-12-05
+  # Tier -> vision model role (models.yaml) and the graph node it is drawn on (tiers.yaml
+  # `vision_graph_node`). User decision: T2 vision = gpt-4o-mini (medium), T3 vision =
+  # gpt-4o (large). T1 has no vision model, so it uses the T2 one.
+  vision_role: {T1: medium, T2: medium, T3: large}                       # T1 entry approved 2026-12-05
+  vision_node: {T1: vision_medium, T2: vision_medium, T3: vision_large}
+  # The verifier runs at every tier; which model verifies is `verifier_for` (below).
+  verifier_tiers: [T1, T2, T3]
   # Requests the signal gate marks "probably easy" fire the small model in parallel
   # with the estimator (docs/01 mitigation 2). Discarded work still emits spans.
   speculative_share: 0.35
@@ -79,7 +106,10 @@ simulator:
   stages:
     ingest:     {p50_ms: 1.2, p95_ms: 2.5}
     signals:    {p50_ms: 3.0, p95_ms: 5.0}
-    modality:   {p50_ms: 220, p95_ms: 480, usd: 0.0004}
+    modality:   {p50_ms: 25, p95_ms: 150, usd: 0.0}   # approved 2026-12-05 — detection (sniff/fetch/prep)
+    ocr:        {p50_ms: 180, p95_ms: 420, usd: 0.0}   # approved 2026-12-05
+    keyframes:  {p50_ms: 350, p95_ms: 900, usd: 0.0}   # approved 2026-12-05
+    asr:        {p50_ms: 600, p95_ms: 1500, usd: 0.0006}  # approved 2026-12-05
     cache:      {p50_ms: 9, p95_ms: 32}
     planner:    {p50_ms: 0.5, p95_ms: 1.0}
     confidence: {p50_ms: 4, p95_ms: 9}
@@ -94,12 +124,25 @@ simulator:
   tool_use: {T2: 0.80, T3: 0.70}
   max_tools: 2
 
-  # Model latency = time to first token + output tokens / throughput.
+  # Model latency = time to first token + output tokens / throughput. SIMULATED
+  # distributions; their p50 TTFT and throughput equal the ESTIMATED replay speeds in
+  # config/base/models.yaml role `latency` (user decision 2026-12-05: one set of speeds).
   models:
     small:    {ttft_p50_ms: 110, ttft_p95_ms: 260, tokens_per_s: 260}
     medium:   {ttft_p50_ms: 240, ttft_p95_ms: 520, tokens_per_s: 140}
     large:    {ttft_p50_ms: 380, ttft_p95_ms: 900, tokens_per_s: 90}
     verifier: {ttft_p50_ms: 260, ttft_p95_ms: 600, tokens_per_s: 120}
+    vision_verifier: {ttft_p50_ms: 300, ttft_p95_ms: 700, tokens_per_s: 130}   # approved 2026-12-05
+  # Generator graph node -> verifier role (models.yaml verification.by_generator_role /
+  # vision_role). User decision: Llama drafts (T1) are verified by gpt-4o-mini (medium),
+  # GPT drafts (T2/T3) by llama-3.3-70b (verifier), image/video answers by Llama 4
+  # Maverick (vision_verifier): always a different family from the draft (D-008).
+  verifier_for:
+    small: medium
+    medium: verifier
+    large: verifier
+    vision_medium: vision_verifier
+    vision_large: vision_verifier
   tokens_in: {p50: 300, p95: 900}
   tokens_out: {T1: 90, T2: 180, T3: 320, verifier: 40}
 
@@ -116,3 +159,6 @@ simulator:
     escalate:   {label: "Escalation T1 → T2", tier: T1, risk: low, fail: [T1], text: "Explain why the sky looks red at sunset in two sentences."}
     high_risk:  {label: "High risk → T3 + verifier", tier: T1, risk: high, fail: [], text: "Is 400mg ibuprofen safe with my BP meds?"}
     abstain:    {label: "Critical → abstain", tier: T3, risk: critical, fail: [T3], text: "What dose of warfarin should I take after missing two days?"}
+    image:      {label: "Image → OCR + vision (T2)", tier: T2, risk: low, media: image, tools: [], fail: [], text: "What's the total on this receipt photo?"}
+    video:      {label: "Video → keyframes + ASR → vision T2 → T3", tier: T2, risk: low, media: video, tools: [], fail: [T2], text: "Summarise what happens in this clip"}
+    audio:      {label: "Voice note → ASR (T1)", tier: T1, risk: none, media: audio, fail: [], text: "(voice) remind me what the capital of Kenya is"}

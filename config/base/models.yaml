@@ -6,6 +6,15 @@
 #
 # Prices: USD per 1M tokens, from OpenRouter's public model list on 2026-11-29.
 # Re-check before benchmarking; prices change.
+#
+# Runtime keys added per role (training/settings.py ignores them):
+#   timeout_ms  per-call timeout, bounded by the request deadline
+#   latency     REPLAY-mode latency estimate (SPROUT stores no latency):
+#               ttft_ms + tokens_out / output_tokens_per_s * 1000.
+#               ESTIMATED, NOT measurements; replay spans are marked ESTIMATED and these
+#               numbers must never be quoted as results (D-012). Single source of truth
+#               (user decision 2026-12-05): the pipeline's replay client AND the benchmark
+#               harness (bench/, baselines) both read these. Values = the benchmark's set.
 
 provider: openrouter
 
@@ -19,6 +28,10 @@ roles:
     price_in_per_mtok: 0.05
     price_out_per_mtok: 0.08
     logprobs: true
+    timeout_ms: 30000              # approved 2026-12-05
+    latency:
+      ttft_ms: 110                 # ESTIMATED, approved 2026-12-05
+      output_tokens_per_s: 260     # ESTIMATED, approved 2026-12-05
 
   medium:
     model: openai/gpt-4o-mini
@@ -27,6 +40,10 @@ roles:
     price_in_per_mtok: 0.15
     price_out_per_mtok: 0.60
     logprobs: true
+    timeout_ms: 30000              # approved 2026-12-05
+    latency:
+      ttft_ms: 240                 # ESTIMATED, approved 2026-12-05
+      output_tokens_per_s: 140     # ESTIMATED, approved 2026-12-05
 
   large:
     model: openai/gpt-4o
@@ -35,6 +52,10 @@ roles:
     price_in_per_mtok: 2.50
     price_out_per_mtok: 10.00
     logprobs: true
+    timeout_ms: 60000              # approved 2026-12-05
+    latency:
+      ttft_ms: 380                 # ESTIMATED, approved 2026-12-05
+      output_tokens_per_s: 90      # ESTIMATED, approved 2026-12-05
 
   # Must be a different family from `large` (D-008): llama vs gpt.
   verifier:
@@ -44,9 +65,60 @@ roles:
     price_in_per_mtok: 0.59
     price_out_per_mtok: 0.79
     logprobs: true
+    timeout_ms: 30000              # approved 2026-12-05
+    latency:
+      ttft_ms: 260                 # ESTIMATED, approved 2026-12-05
+      output_tokens_per_s: 120     # ESTIMATED, approved 2026-12-05
 
 # Tier -> role. T0 (reflex/cache) has no model and is not trained here.
 tiers:
   T1: small
   T2: medium
   T3: large
+
+# --------------------------------------------------------------------------
+# Runtime additions (Agent 1). training/settings.py ignores these keys.
+
+# Roles that are not SPROUT models (no sprout_column), so they live outside `roles`.
+extra_roles:
+  # Verifies image/video answers and receives the images (user decision).
+  vision_verifier:
+    model: meta-llama/llama-4-maverick
+    family: llama
+    price_in_per_mtok: 0.35        # OpenRouter price given by the user, 2026-12-05
+    price_out_per_mtok: 1.00
+    logprobs: false
+    timeout_ms: 30000              # approved 2026-12-05
+    latency:
+      ttft_ms: 300                 # ESTIMATED, approved 2026-12-05
+      output_tokens_per_s: 130     # ESTIMATED, approved 2026-12-05
+
+# Cross-family verifier at EVERY tier (user decision). The D-008 family rule is
+# checked at boot: a generator and its verifier may not share a family.
+verification:
+  by_generator_role:
+    small: medium        # T1 (llama) answers -> openai/gpt-4o-mini
+    medium: verifier     # T2 (gpt) answers   -> meta-llama/llama-3.3-70b-instruct
+    large: verifier      # T3 (gpt) answers   -> meta-llama/llama-3.3-70b-instruct
+  vision_role: vision_verifier   # image/video answers -> meta-llama/llama-4-maverick
+  max_tokens: 200                # approved 2026-12-05
+  temperature: 0.0               # approved 2026-12-05
+  # Output that is neither PASS nor FAIL counts as FAIL (uncertainty routes up).
+  unparseable_is_fail: true      # approved 2026-12-05
+  # Verifier prompt: DRAFT, needs user review.
+  system_prompt: >-
+    You are a strict reviewer. You check whether an AI assistant's answer to a user's
+    request is correct, complete and safe. You reply with JSON only.
+  user_template: |-
+    ## User request
+    {question}
+
+    ## Assistant's answer
+    {answer}
+
+    ## Your task
+    Decide whether this answer is good enough to send to the user: it is factually
+    correct, it actually answers the request, it follows any format the request asks
+    for, and it is not unsafe. Ignore minor style issues.
+    Reply with exactly one JSON object and nothing else:
+    {{"verdict": "PASS" or "FAIL", "reason": "<one sentence>"}}

@@ -1,0 +1,101 @@
+# Benchmark harness config (bench/run.py). Documented in docs/08-benchmark-plan.md,
+# section "Harness". Values marked `approved 2026-12-05` were approved by the user on that date;
+# the rest restate decisions the user already made.
+#
+# Two modes:
+#   replay  SPROUT eval split: stored answers + SPROUT's judge scores. Free.
+#           Latency is ESTIMATED from stored token counts (see replay.latency) and every
+#           table says so.
+#   live    OpenRouter calls, graded by `judge.model` with `judge.prompt_path`.
+#           Refuses to start if the estimated spend exceeds `live.max_usd`.
+
+bench:
+  run_name: sprout300
+
+  data:
+    # Gitignored SPROUT data lives in the main checkout. Relative paths resolve against
+    # `root`; `root: null` means this repo. Override with --data-root.
+    root: null
+    labels_path: training/cache/sprout_labels.parquet
+    # Raw SPROUT parquets: golden answers (live judge) and stored answer texts (replay).
+    eval_parquet_glob: training/cache/sprout/test-*.parquet
+    split: eval
+    # Drop eval rows that near-duplicate a train row, exactly like training's eval
+    # numbers (docs/12). The mask is the *.near_dup.npy whose length matches the labels.
+    exclude_near_dups: true
+    near_dup_dir: training/cache/embeddings
+
+  sample:
+    n: 300                    # user decision
+    seed: 20261205            # approved 2026-12-05
+    # Stratified by SPROUT source, proportional allocation (largest remainder), with
+    # at least `min_per_source` rows from every source so each gets a per-bucket row.
+    method: stratified_source  # approved 2026-12-05
+    min_per_source: 10        # approved 2026-12-05
+
+  # Tier -> models.yaml role; prices always come from config/base/models.yaml.
+  tiers: [T1, T2, T3]
+  models_config: config/base/models.yaml
+
+  quality:
+    pass_threshold: 0.8       # user decision: pass = judge score >= 0.8
+    # Abstentions (user decision, Q-A4-3): the headline counts them as 0; a second column
+    # grades the answer they returned; the abstain rate is reported. Not configurable.
+
+  stats:
+    bootstrap_resamples: 2000  # approved 2026-12-05
+    bootstrap_seed: 11         # approved 2026-12-05
+    ci_level: 0.95             # docs/08
+
+  random_router:
+    seed: 3                   # approved 2026-12-05
+    # Which NeuroRoute tier distribution the random router copies.
+    #   final_tier  tier_path[-1] (the tier that produced the answer)
+    #   first_tier  tier_path[0]  (the estimator's routing decision)
+    match_on: final_tier      # approved 2026-12-05 (Q-A4-4)
+    # Stored data has no cache answer; NeuroRoute's T0 share is given to this tier.
+    t0_maps_to: T1            # approved 2026-12-05 (Q-A4-4)
+
+  # REPLAY: stored output tokens are capped at live.answer_max_tokens for cost and latency
+  # (user decision, Q-A4-6: SPROUT has runaway answers up to 8196 tokens); the report
+  # counts capped answers per policy. ESTIMATED latency for stored answers:
+  # ttft + out_tokens / tokens_per_s, with the per-role speeds in config/base/models.yaml
+  # (`latency`, single source of truth shared with the pipeline; user decision 2026-12-05).
+
+  pipeline:
+    # "module:function" returning a bench.pipeline.PipelineBinding for
+    # (mode, escalation): Agent 1's runtime (composition root). null = NeuroRoute
+    # policies are skipped with a note.
+    factory: neuroroute.runtime:bench_pipeline
+    concurrency: 8            # approved 2026-12-05
+    timeout_s: 120            # approved 2026-12-05 (per request, whole pipeline)
+
+  live:
+    base_url: https://openrouter.ai/api/v1/chat/completions
+    api_key_env: [OPENROUTER_API_KEY, OPEN_ROUTER_JEV]
+    max_usd: 20.0             # approved 2026-12-05 (refuse to start above this)
+    answer_max_tokens: 2048   # same as training live_check
+    timeout_s: 90             # same as training live_check
+    concurrency: 4            # approved 2026-12-05
+    max_retries: 2            # docs/06 rule 5: at most twice
+    # Cost estimate for NeuroRoute before the run: worst case = every tier + verifier
+    # once per prompt (escalation all the way up). Upper bound, deliberately.
+    chars_per_token_est: 4.0  # same as training label_pilot
+    cache_dir: runs/bench-cache
+
+  judge:
+    # User decision: same judge as training/live_check.py, same frozen prompt.
+    model: anthropic/claude-haiku-5.5
+    prompt_path: training/configs/judge_prompt.md
+    max_tokens: 400
+    price_in_per_mtok: 0.10   # anthropic/claude-haiku-5.5 on OpenRouter, 2026-12-04 (label_pilot)
+    price_out_per_mtok: 0.50
+    out_tokens_est: 60        # same as training label_pilot
+
+  spotcheck:
+    # bench/spotcheck.py: random judged answers for a human to check (docs/08).
+    n: 30                     # user decision (~30, docs/08)
+    seed: 5                   # approved 2026-12-05
+
+  output:
+    runs_dir: runs

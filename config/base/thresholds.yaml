@@ -1,0 +1,20 @@
+# Routing thresholds. Read by neuroroute.settings into core/config.py:ThresholdsConfig.
+# Documented in docs/04 ("Runtime config keys (Agent 1)").
+
+planner:
+  # Rule 1 (user decision): these risk levels go straight to T3.
+  risk_to_t3: [high, critical]
+  # Rule 3: any predicted tool with P(needed) above this -> T2 + tools (and is prefetched).
+  tool_probability_threshold: 0.5   # approved 2026-12-05 (docs/03 uses 0.5)
+  # Rules 4/5: knob pair (a, b) of the trained router, resolved at boot from
+  # <data_root>/runs/<run_id>/report.json -> two_step.lgbm.targets[<target>].knob.
+  # User decision: the 98% target (a=0.99, b=0.85 in that report).
+  router_knob_source:
+    run_id: sprout-lgbm-v6-knn-20261203T211201Z
+    target: "98%"
+
+# REPLAY mode only: the verifier stand-in passes an answer iff its stored SPROUT judge score
+# is at least this. User decision; equals training/configs/sprout_tier.yaml
+# labels.sufficient_score (a unit test keeps them in sync).
+replay_verifier:
+  sufficient_score: 0.8

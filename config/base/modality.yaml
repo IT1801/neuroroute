@@ -1,0 +1,133 @@
+# Ingest stage (modality detection, OCR, image prep, video keyframes, ASR) and the
+# vision router. Documented in docs/01-system-architecture.md, "Modality nodes".
+#
+# Numeric values marked `approved 2026-12-05` were approved by the user on that date;
+# tune against the multimodal benchmark subset, never in code (docs/06 rule 3).
+
+ingest:
+  limits:
+    # Counts attachments + media links together; extras are dropped with a note.
+    max_attachments: 8                    # approved 2026-12-05
+    max_attachment_bytes: 20000000        # approved 2026-12-05 (20 MB decoded)
+    max_image_pixels: 40000000            # approved 2026-12-05 (decompression-bomb guard)
+
+  detection:
+    # Bytes read from the start of a decoded attachment for magic-number sniffing.
+    sniff_bytes: 32                       # approved 2026-12-05
+    # Links in the request text that count as media. They are downloaded through
+    # `media_fetch` (below) and ingested like attachments (user decision, Q-A3-1).
+    link_image_extensions: [png, jpg, jpeg, gif, webp, bmp]
+    link_video_extensions: [mp4, mov, webm, mkv, avi]
+
+  binaries:
+    ffmpeg: ffmpeg
+    ffprobe: ffprobe
+    tesseract: tesseract
+
+  # Re-encoding for the vision path. One encoding serves the generator and the verifier.
+  image:
+    max_side_px: 2048                     # approved 2026-12-05 (OpenAI high-detail box)
+    jpeg_quality: 85                      # approved 2026-12-05
+
+  ocr:
+    lang: eng
+    psm: 3                                # approved 2026-12-05 (tesseract page-seg mode, its default)
+    max_side_px: 2000                     # approved 2026-12-05 (downscale before OCR)
+    timeout_ms: 8000                      # approved 2026-12-05
+    # "Mostly text" test, run on tesseract's word boxes. An image is mostly text when
+    # BOTH hold, counting only words with confidence >= min_word_conf:
+    min_word_conf: 60                     # approved 2026-12-05 (tesseract 0-100 scale)
+    mostly_text_min_words: 12             # approved 2026-12-05
+    mostly_text_min_coverage: 0.08        # approved 2026-12-05 (word-box area / image area)
+    # A mostly-text image whose mean word confidence (0-1) is below this goes to the
+    # VISION route instead of using the OCR text (user decision, Q-A3-7).
+    min_mean_conf_for_text: 0.70          # approved 2026-12-05
+
+  video:
+    max_duration_s: 120                   # approved 2026-12-05 (longer: only the first N s are used, Q-A3-8)
+    scene_threshold: 0.3                  # approved 2026-12-05 (ffmpeg scene score 0-1)
+    max_candidates: 60                    # approved 2026-12-05 (scene frames extracted)
+    max_keyframes: 6                      # approved 2026-12-05 (evenly subsampled from candidates)
+    keyframe_max_side_px: 1024            # approved 2026-12-05
+    ffprobe_timeout_ms: 5000              # approved 2026-12-05
+    ffmpeg_timeout_ms: 20000              # approved 2026-12-05
+
+  asr:
+    model_size: base                      # user decision
+    device: cpu
+    compute_type: int8                    # approved 2026-12-05
+    cpu_threads: 4                        # approved 2026-12-05
+    beam_size: 1                          # approved 2026-12-05 (faster-whisper default is 5)
+    vad_filter: true                      # approved 2026-12-05
+    max_audio_duration_s: 300             # approved 2026-12-05 (longer: only the first N s are used, Q-A3-8)
+    timeout_ms: 60000                     # approved 2026-12-05 (includes first-use model load)
+    decode_timeout_ms: 15000              # approved 2026-12-05 (ffmpeg -> 16 kHz PCM)
+    # "Has speech" rule: ALL must hold, else the transcript is dropped.
+    speech_min_seconds: 1.0               # approved 2026-12-05 (speech left after VAD)
+    speech_min_words: 2                   # approved 2026-12-05
+    speech_max_no_speech_prob: 0.6        # approved 2026-12-05 (mean over segments)
+
+  # How extracted text is labelled when joined into `IngestResult.extracted_text`.
+  # Placeholders: {n} (1-based attachment number), {text}.
+  text_labels:
+    ocr: "[Text extracted from image {n} (OCR)]\n{text}"            # approved 2026-12-05
+    audio: "[Transcript of audio {n}]\n{text}"                      # approved 2026-12-05
+    video: "[Transcript of the sound track of video {n}]\n{text}"   # approved 2026-12-05
+    # One note per dropped attachment/link (user decision, Q-A3-5). {reason} comes
+    # from failure_reasons[<error reason_key>].
+    failed: "[Attachment {n} could not be used: {reason}]"          # approved 2026-12-05
+    failure_reasons:                                                 # approved 2026-12-05
+      unsupported: "unsupported file format"
+      too_large: "too large or too long"
+      processing: "it could not be processed"
+      timeout: "processing timed out"
+      rejected: "the link is not allowed (only public http(s) addresses)"
+      fetch: "it could not be downloaded"
+      nothing_usable: "nothing usable"
+    # Notes for items used only partly. Placeholders: {n}, {duration}, {limit} (seconds).
+    truncated: "[Media {n} is {duration}s long; only the first {limit}s were used]"                     # approved 2026-12-05
+    asr_failed: "[The sound track of video {n} could not be transcribed; only its frames were used]"   # approved 2026-12-05
+    separator: "\n\n"
+
+# Downloads of URI attachments and media links (providers/fetch/http_media.py).
+media_fetch:
+  allowed_schemes: [http, https]          # user decision; file:// and paths are rejected
+  max_bytes: 20000000                     # approved 2026-12-05
+  timeout_ms: 10000                       # approved 2026-12-05
+  max_redirects: 3                        # approved 2026-12-05
+  user_agent: "NeuroRoute-media-fetch/0.1"
+  # SSRF guard (user decision, Q-A3-14): reject hosts resolving to private, loopback,
+  # link-local, multicast or other non-global addresses; the connection is pinned to
+  # the checked IP and every redirect hop is re-checked.
+  block_non_global_addresses: true
+  # Q-A3-15 (user decision): retries on connection errors and 5xx only, full jitter.
+  max_retries: 2
+  retry_backoff_base_ms: 200              # approved 2026-12-05 (attempt k waits U(0, base*2^k))
+
+vision_router:
+  # User decision: default T2 (gpt-4o-mini) with detail low; T3 (gpt-4o) with detail
+  # high when risk is high or the question needs charts / counting / spatial reasoning.
+  # The default is the current user decision, pending a small live measurement once the
+  # API key exists (Q-A3-3); change it here, not in code.
+  default_tier: T2
+  default_detail: low
+  escalated_tier: T3
+  escalated_detail: high
+  # Risk levels that force T3. "critical" is included as the level above "high".
+  escalate_risk_levels: [high, critical]          # approved 2026-12-05 (critical)
+  # D-004, Q-A3-4 (user decision): risk confidence below this routes vision up to the
+  # escalated choice. Value = the estimator's low-confidence threshold (docs/06 example
+  # 0.6); link to the estimator's config key at merge.
+  uncertain_risk_confidence_below: 0.6            # approved 2026-12-05
+  # Q-A3-10 (user decision): client_hints key that may force a HIGHER vision tier only.
+  force_tier_hint: force_tier
+  # Case-insensitive whole-word/phrase match on the request text, then on ASR
+  # transcripts (Q-A3-9); OCR text is never scanned.
+  keywords:                                       # approved 2026-12-05 (all lists)
+    chart: [chart, charts, graph, graphs, plot, plots, axis, axes, legend, bar chart,
+            pie chart, histogram, trend, diagram, table, spreadsheet, dashboard]
+    counting: [how many, count, counting, number of, total number, tally, quantity of]
+    spatial: [left of, right of, above, below, behind, in front of, next to, between,
+              beside, under, on top of, top left, top right, bottom left, bottom right,
+              closest, farthest, distance, position, layout, where is, where are,
+              arrangement, orientation]

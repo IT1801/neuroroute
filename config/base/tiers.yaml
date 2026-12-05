@@ -1,0 +1,101 @@
+# Tier definitions (docs/03). Read by neuroroute.settings into core/config.py:TiersConfig.
+# Documented in docs/04 ("Runtime config keys (Agent 1)").
+
+# ---------------------------------------------------------------- T0 reflex
+t0:
+  # Fixed replies, no model call. A request hits a template only when its normalised
+  # text equals a normalised phrase exactly. Phrase lists and replies: approved 2026-12-05.
+  templates:
+    - intent: greeting
+      phrases: [hi, hello, hey, hiya, howdy, yo, greetings, good morning, good afternoon,
+                good evening, hi there, hello there, hey there]
+      reply: "Hello! How can I help you today?"
+    - intent: thanks
+      phrases: [thanks, thank you, thanks a lot, thank you very much, many thanks, thx, ty,
+                cheers]
+      reply: "You're welcome!"
+  cache:
+    enabled: true
+    # One file per run mode, so replayed SPROUT answers never serve a live request.
+    path_template: runs/cache/answers-{mode}.jsonl   # approved 2026-12-05
+    # Requests with attachments never use T0 (the key is text only).
+    text_only: true
+  # Cache-key / template normalisation rule. approved 2026-12-05.
+  normalise:
+    unicode_form: NFKC
+    casefold: true
+    collapse_whitespace: true
+    strip_chars: " \t\n.!?,;:"
+
+# ---------------------------------------------------------------- T1..T3
+tiers:
+  T1:
+    role: small
+    graph_node: small
+    tools: {prefetch: false, offer_native: false, max_rounds: 0}
+    generation:
+      max_tokens: 1024         # approved 2026-12-05
+      temperature: 0.0         # approved 2026-12-05
+      top_logprobs: 5          # approved 2026-12-05
+    budget:
+      max_ms: 120              # approved 2026-12-05 (brief's T1 target)
+      max_usd: 0.005           # approved 2026-12-05
+      max_tokens: 8000         # approved 2026-12-05
+    max_escalations: 2         # approved 2026-12-05 (docs/03: T1:2)
+  T2:
+    role: medium
+    graph_node: medium
+    vision_graph_node: vision_medium
+    # docs/03: one reactive tool round at T2.
+    tools: {prefetch: true, offer_native: true, max_rounds: 1}   # max_rounds approved 2026-12-05
+    generation:
+      max_tokens: 1024         # approved 2026-12-05
+      temperature: 0.0         # approved 2026-12-05
+      top_logprobs: 5          # approved 2026-12-05
+    budget:
+      max_ms: 600              # approved 2026-12-05 (brief's T2 target)
+      max_usd: 0.02            # approved 2026-12-05
+      max_tokens: 16000        # approved 2026-12-05
+    max_escalations: 1         # approved 2026-12-05 (docs/03: T2:1)
+  T3:
+    role: large
+    graph_node: large
+    vision_graph_node: vision_large
+    # docs/03: two reactive tool rounds at T3.
+    tools: {prefetch: true, offer_native: true, max_rounds: 2}   # max_rounds approved 2026-12-05
+    generation:
+      max_tokens: 2048         # approved 2026-12-05
+      temperature: 0.0         # approved 2026-12-05
+      top_logprobs: 5          # approved 2026-12-05
+    budget:
+      max_ms: 2500             # approved 2026-12-05 (brief's T3 target)
+      max_usd: 0.15            # approved 2026-12-05
+      max_tokens: 32000        # approved 2026-12-05
+    max_escalations: 0         # docs/03: T3 is terminal
+
+# Latency budgets are reported but not enforced: with a verifier at every tier the brief's
+# 120/600/2500 ms targets would end most requests before escalation could run.
+enforce_latency_budget: false  # approved 2026-12-05
+# Hard wall-clock cap for one request; every timeout is bounded by what is left of it.
+request_deadline_ms: 180000    # approved 2026-12-05
+
+# Pre-flight cost/latency estimate per model node (budget checks before escalating).
+plan_estimate:
+  tokens_in: 600               # approved 2026-12-05
+  tokens_out: 400              # approved 2026-12-05
+  tool_ms: 300                 # approved 2026-12-05
+
+# Generation prompt wording. DRAFT — needs user review.
+prompts:
+  tool_results_header: "Tool results (fetched before answering; use them where relevant):"
+  tool_result_line: "- {tool}: {value}"
+  tool_failed_line: "- {tool}: FAILED ({error})"
+  extracted_text_block: "[{source}: {label}]\n{text}"
+  # docs/04 property 2: an escalated attempt sees the failed answer and the reason.
+  carry_forward: true          # approved 2026-12-05
+  carry_forward_block: |-
+    A previous answer to this request was judged not good enough by a reviewer.
+    Previous answer:
+    {previous_answer}
+    Reviewer's reason: {reason}
+    Write a corrected, complete answer to the original request.

@@ -132,6 +132,141 @@ Both run *before* the estimator when present, because the estimator needs text t
 This means multimodal requests have a latency floor above the easy tier by construction —
 a known and acceptable consequence.
 
+#### Ingest and modality implementation (added with the ingest stage)
+
+Code: `src/neuroroute/pipeline/ingest/` (stage entry `LocalIngestor.ingest()` in
+`normalize.py`, output `IngestResult` in `base.py`) and the vision router
+`src/neuroroute/pipeline/planner/vision.py` (`RuleVisionRouter`). Config:
+`config/base/modality.yaml`. Numeric values there were approved by the user on 2026-12-05.
+
+**Merge wiring (2026-12-05).** The orchestrator sees ingest through
+`core/contracts/ingest.py` (`texts`, `images`, `last_node`); Agent 3's richer `IngestResult`
+stays internal. The one mapping is `pipeline/ingest/adapter.py:to_core_result` (OCR text ->
+source `ocr`, audio/video transcripts -> `asr`, drop/partial notes -> `other`, labelled
+`attachment <n>`), wrapped by `CoreIngestor`. Factories `build_ingestor` /
+`build_vision_router` in `api/deps.py`, wired in `runtime.yaml`. ASR (faster-whisper) is the
+optional `media` extra.
+
+**Detection is deterministic.** Attachment bytes are sniffed by magic number (the caller's
+declared mime/modality is recorded but never trusted); containers (mp4/mov/webm/mkv/ogg)
+are probed with `ffprobe` and become VIDEO if they have a real video stream (cover art
+does not count), else AUDIO.
+
+**URI attachments and media links.** Image/video URLs in the request text (by file
+extension) and attachments given by `uri` are downloaded by `HttpMediaFetcher`
+(`src/neuroroute/providers/fetch/http_media.py`, protocol in `providers/fetch/base.py`),
+then go through the same sniff → OCR / vision / video / audio paths. Only `http`/`https`
+are allowed; `file://`, bare local paths and other schemes are rejected. Each download has
+a `media_fetch` span (`meta.node = modality`), a timeout bounded by the remaining budget,
+and a byte cap checked on Content-Length and while streaming. Media are numbered
+attachments first, then links in order of appearance.
+
+*SSRF guard.* The fetcher resolves the host itself and rejects it if **any** resolved
+address is non-global or multicast (private, loopback, link-local incl.
+169.254.169.254, shared 100.64/10, unspecified, IPv6 ULA/link-local, IPv4-mapped IPv6).
+It then connects to the checked IP, sending the original name in `Host` and as the TLS
+SNI / certificate hostname (httpcore `sni_hostname`), so DNS is consulted once per hop
+and a rebinding answer cannot slip in between check and connect. Redirects are followed
+manually (≤ `max_redirects`) and every hop is re-checked. Environment proxies are
+ignored (`trust_env=False`), since a proxy would resolve the name itself.
+*Retries:* up to `max_retries` more attempts with full jitter
+(`U(0, retry_backoff_base_ms·2^k)`), on connection errors and HTTP 5xx only.
+
+**Failures drop the item, not the request.** An attachment or link that cannot be used
+(unsupported, too large/long, download failed, rejected scheme, tool failure, timeout, or
+beyond `max_attachments`) is dropped: it is listed in `IngestResult.failures`, a note
+(`text_labels.failed`) is appended to `extracted_text` so the model is told, the failing
+step's span is `ok=False`, and the `ingest` span lists it under `meta.dropped`. The stage
+raises `NoUsableInputError` only when no item was usable and the request has no other
+text (link URLs removed).
+
+**Partly used items.** Audio/video longer than `asr.max_audio_duration_s` /
+`video.max_duration_s` is not rejected: only the first N seconds are used (ffmpeg `-t`
+for keyframes and audio decode), `DetectedMedia.truncated` is set and a
+`text_labels.truncated` note is added. If a video's sound-track transcription fails, its
+keyframes are still used and a `text_labels.asr_failed` note is added. Both appear in
+`IngestResult.warnings` and the `ingest` span's `meta.warnings`.
+
+| Input | Path | Route | Models it may reach |
+|---|---|---|---|
+| Image that is mostly text, OCR confident | Tesseract OCR (local CLI, TSV) | TEXT: text joins the prompt | T1–T3 |
+| Mostly-text image with mean OCR confidence < `ocr.min_mean_conf_for_text` | re-encoded JPEG data URL | VISION | T2 / T3 |
+| Other image | re-encoded JPEG data URL | VISION | T2 `gpt-4o-mini` / T3 `gpt-4o` |
+| Video | ffmpeg scene keyframes (+ faster-whisper on the sound track if speech) | VISION | T2 / T3 |
+| Audio | faster-whisper `base` (local CPU) | TEXT: transcript joins the prompt | T1–T3 |
+
+**"Mostly text" test.** One tesseract run per image gives words, confidences and boxes.
+The image is mostly text when, counting only words with confidence ≥
+`ocr.min_word_conf`, there are ≥ `ocr.mostly_text_min_words` of them **and** their boxes
+cover ≥ `ocr.mostly_text_min_coverage` of the image area. Tesseract's mean word
+confidence is kept as a signal (`OcrSignal.mean_word_conf`); if it is below
+`ocr.min_mean_conf_for_text` the OCR text is not trusted and the image takes the VISION
+route instead (`OcrSignal.used_as_text = false`). Photos pay one OCR pass too.
+
+**Keyframes.** ffmpeg `select=eq(n,0)+gt(scene,video.scene_threshold)`: the first frame
+plus every scene change, at most `video.max_candidates`; if more than
+`video.max_keyframes`, an evenly spaced subset is kept. ffmpeg's scene score is luma-based,
+so two scenes of equal brightness may not register as a change.
+
+**Has speech.** Audio is decoded with the ffmpeg CLI to 16 kHz mono PCM, then transcribed
+with VAD on. The transcript is used only if speech after VAD ≥ `asr.speech_min_seconds`,
+words ≥ `asr.speech_min_words` and the duration-weighted mean `no_speech_prob` ≤
+`asr.speech_max_no_speech_prob`.
+
+**Vision router** (`vision_router:`). Default `T2` with detail `low` (current user
+decision, **pending a small live measurement** once the API key exists; it is a config
+value, so changing it is a YAML edit); `T3` with detail
+`high` if risk ∈ `escalate_risk_levels`, or the question matches a `keywords` group
+(chart / counting / spatial; case-insensitive, whole word). T1 is rejected at config load:
+the small model is text-only. Risk confidence below `uncertain_risk_confidence_below`
+also routes up (D-004). Keywords are matched in the question and then in ASR transcripts
+(`IngestResult.transcript_text()`, passed as `choose(..., extra_text=...)`), never in OCR
+text. `client_hints[force_tier_hint]` may raise the choice to the escalated tier but
+never lowers it; a lower or invalid hint is ignored and the reason says so. On the
+VISION route, OCR'd images are sent as images too, with their OCR text.
+
+**Image parts.** `IngestResult.image_parts(detail)` returns OpenAI-style
+`{"type": "image_url", "image_url": {"url": <data URL>, "detail": ...}}` parts, built on
+demand from one stored encoding, so the generator and the verifier reuse the same images.
+
+**Spans** (`meta.node`): `ingest` (whole stage), `modality` (detection, image re-encode),
+`ocr`, `keyframes`, `asr`; the vision router emits a `planner` span with
+`meta.target_node` = `vision_medium` | `vision_large`. Every local subprocess (ffprobe,
+ffmpeg, tesseract) has a timeout bounded by the remaining budget and is killed on expiry.
+Whisper runs in a thread; on timeout the thread is abandoned, not stopped.
+
+Config keys (`config/base/modality.yaml`):
+
+| Key | Meaning |
+|---|---|
+| `ingest.limits.max_attachments`, `max_attachment_bytes`, `max_image_pixels` | input limits (attachments + links count together); an item over a limit is dropped |
+| `ingest.detection.sniff_bytes` | header bytes read for sniffing |
+| `ingest.detection.link_image_extensions`, `link_video_extensions` | what counts as a media link in text |
+| `ingest.binaries.ffmpeg`, `ffprobe`, `tesseract` | executable names or paths |
+| `ingest.image.max_side_px`, `jpeg_quality` | vision re-encode |
+| `ingest.ocr.lang`, `psm`, `max_side_px`, `timeout_ms` | tesseract run |
+| `ingest.ocr.min_word_conf`, `mostly_text_min_words`, `mostly_text_min_coverage` | mostly-text test |
+| `ingest.ocr.min_mean_conf_for_text` | below this mean word confidence, a mostly-text image goes to VISION |
+| `ingest.video.max_duration_s` | longer videos: only the first N seconds are used |
+| `ingest.video.scene_threshold`, `max_candidates`, `max_keyframes`, `keyframe_max_side_px` | keyframe sampling |
+| `ingest.video.ffprobe_timeout_ms`, `ffmpeg_timeout_ms` | subprocess timeouts |
+| `ingest.asr.model_size`, `device`, `compute_type`, `cpu_threads`, `beam_size`, `vad_filter` | faster-whisper |
+| `ingest.asr.max_audio_duration_s` | longer audio: only the first N seconds are used |
+| `ingest.asr.timeout_ms`, `decode_timeout_ms` | ASR timeouts |
+| `ingest.asr.speech_min_seconds`, `speech_min_words`, `speech_max_no_speech_prob` | has-speech rule |
+| `ingest.text_labels.ocr`, `audio`, `video`, `separator` | how extracted text is labelled in `extracted_text` |
+| `ingest.text_labels.failed`, `failure_reasons.*` | note added for each dropped item |
+| `ingest.text_labels.truncated`, `asr_failed` | notes for partly used items |
+| `media_fetch.block_non_global_addresses` | SSRF guard on/off (on) |
+| `media_fetch.max_retries`, `retry_backoff_base_ms` | download retries |
+| `media_fetch.allowed_schemes` | `[http, https]`; everything else is rejected |
+| `media_fetch.max_bytes`, `timeout_ms`, `max_redirects`, `user_agent` | download limits |
+| `vision_router.default_tier`, `default_detail`, `escalated_tier`, `escalated_detail` | the two vision choices |
+| `vision_router.escalate_risk_levels` | risk levels that force the escalated choice |
+| `vision_router.uncertain_risk_confidence_below` | D-004: lower risk confidence routes up; `null` = off |
+| `vision_router.force_tier_hint` | `client_hints` key that may raise (never lower) the vision tier |
+| `vision_router.keywords.{chart,counting,spatial}` | question keyword rules |
+
 ## Repo layout
 
 ```

@@ -20,6 +20,17 @@ dependencies = [
     "pyyaml>=6.0",
     "structlog>=24.1",
     "python-ulid>=2.2",
+    # Trained router + shared encoder (artifacts/), no torch at runtime.
+    "numpy>=1.26",
+    "onnxruntime>=1.20",
+    "tokenizers>=0.19",
+    "lightgbm>=4.7",
+    # REPLAY model client reads SPROUT parquet (providers/models/sprout_replay.py).
+    "pyarrow>=16",
+    # web_search tool (providers/tools/impls/web_search.py).
+    "ddgs>=9.0",
+    # Image ingest: decode, resize, re-encode (pipeline/ingest/modality/vision.py).
+    "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
@@ -47,10 +58,16 @@ train = [
     "onnxruntime>=1.20",
     "onnxscript>=0.5",
 ]
+# Local speech-to-text for audio / video ingest (pipeline/ingest/modality/audio.py).
+# Without it, audio attachments fail with a typed ingest error.
+media = [
+    "faster-whisper>=1.0",
+]
 # Benchmark harness and reporting.
 bench = [
     "numpy>=1.26",
     "pandas>=2.2",
+    "pyarrow>=16",
     "matplotlib>=3.9",
     "scipy>=1.13",
 ]
@@ -94,8 +111,8 @@ ignore = [
 "neuroroute.pipeline.estimator.heuristic".msg = "Import the ComplexityEstimator protocol from pipeline.estimator.base (heuristic is allowed only as a fallback inside estimator/)."
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**"   = ["S", "T20"]
-"bench/**"   = ["T20"]
+"tests/**"   = ["S", "T20", "TID251"]
+"bench/**"   = ["T20", "TID251"]
 "training/**" = ["T20"]
 "scripts/**" = ["T20"]
 # api/deps.py is the one place concrete wiring is allowed.
@@ -115,10 +132,15 @@ mypy_path = "src"
 module = ["bench.*", "training.*", "scripts.*"]
 strict = false
 
+[[tool.mypy.overrides]]
+module = ["faster_whisper", "faster_whisper.*"]
+ignore_missing_imports = true
+
 # ---------------------------------------------------------------------------
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 addopts = "-q --strict-markers"
 markers = [

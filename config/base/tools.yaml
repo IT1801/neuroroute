@@ -1,0 +1,125 @@
+# Tool enablement, timeouts, prices and per-tool settings (docs/03, docs/11).
+# Loaded by providers/tools/registry.py (ToolsConfig) and pipeline/planner/prefetch.py
+# (PrefetchConfig). Numbers marked `approved 2026-12-05` were approved by the user on that date.
+#
+# Shared keys per tool:
+#   enabled        register the tool at boot
+#   timeout_ms     hard per-call timeout; the effective timeout is min(this, time left
+#                  before the request deadline)
+#   cost_usd       marginal price per call (recorded on the span and the ToolResult)
+#   prefetch_safe  the planner may run the tool *before* the model turn, with arguments
+#                  derived from the request text (pipeline/planner/prefetch.py)
+
+tools:
+  calculator:
+    enabled: true
+    timeout_ms: 50                  # approved 2026-12-05
+    cost_usd: 0.0                   # local, no marginal price
+    prefetch_safe: true             # user decision Q-A2-6 (b): prefetched only when an arithmetic span is found
+    max_expression_chars: 500       # approved 2026-12-05
+    max_abs_exponent: 1000          # approved 2026-12-05
+    max_abs_result: 1.0e+100        # approved 2026-12-05
+    significant_digits: 12          # approved 2026-12-05
+    # Unit conversion: value_in_base = value * factor + offset. Factors are exact
+    # definitions (SI / international yard and pound), not tunables. Which units are
+    # supported is approved 2026-12-05. Currency is deliberately absent
+    # (needs live rates, i.e. web_search).
+    units:
+      length:                       # base: metre
+        m:   {factor: 1, aliases: [meter, meters, metre, metres]}
+        km:  {factor: 1000, aliases: [kilometer, kilometers, kilometre, kilometres]}
+        cm:  {factor: 0.01, aliases: [centimeter, centimeters, centimetre, centimetres]}
+        mm:  {factor: 0.001, aliases: [millimeter, millimeters, millimetre, millimetres]}
+        mi:  {factor: 1609.344, aliases: [mile, miles]}
+        yd:  {factor: 0.9144, aliases: [yard, yards]}
+        ft:  {factor: 0.3048, aliases: [foot, feet]}
+        in:  {factor: 0.0254, aliases: [inch, inches]}
+        nmi: {factor: 1852, aliases: [nautical mile, nautical miles]}
+      mass:                         # base: kilogram
+        kg:  {factor: 1, aliases: [kilogram, kilograms, kilo, kilos]}
+        g:   {factor: 0.001, aliases: [gram, grams]}
+        mg:  {factor: 0.000001, aliases: [milligram, milligrams]}
+        lb:  {factor: 0.45359237, aliases: [lbs, pound, pounds]}
+        oz:  {factor: 0.028349523125, aliases: [ounce, ounces]}
+        t:   {factor: 1000, aliases: [tonne, tonnes, metric ton, metric tons]}
+      volume:                       # base: litre
+        l:     {factor: 1, aliases: [liter, liters, litre, litres]}
+        ml:    {factor: 0.001, aliases: [milliliter, milliliters, millilitre, millilitres]}
+        gal:   {factor: 3.785411784, aliases: [gallon, gallons, us gallon, us gallons]}
+        qt:    {factor: 0.946352946, aliases: [quart, quarts]}
+        cup:   {factor: 0.2365882365, aliases: [cups]}
+        fl oz: {factor: 0.0295735295625, aliases: [floz, fluid ounce, fluid ounces]}
+      time:                         # base: second
+        s:   {factor: 1, aliases: [sec, secs, second, seconds]}
+        ms:  {factor: 0.001, aliases: [millisecond, milliseconds]}
+        min: {factor: 60, aliases: [mins, minute, minutes]}
+        h:   {factor: 3600, aliases: [hr, hrs, hour, hours]}
+        day: {factor: 86400, aliases: [days]}
+        week: {factor: 604800, aliases: [weeks]}
+      temperature:                  # base: kelvin
+        k:   {factor: 1, aliases: [kelvin]}
+        c:   {factor: 1, offset: 273.15, aliases: ["°c", celsius, centigrade]}
+        f:   {factor: 0.5555555555555556, offset: 255.37222222222223, aliases: ["°f", fahrenheit]}
+      speed:                        # base: metre per second
+        m/s:  {factor: 1, aliases: [mps]}
+        km/h: {factor: 0.2777777777777778, aliases: [kph, kmh, kmph]}
+        mph:  {factor: 0.44704, aliases: [mi/h]}
+        knot: {factor: 0.5144444444444445, aliases: [knots, kn]}
+      data:                         # base: byte; decimal (SI) and binary (IEC) prefixes
+        b:   {factor: 1, aliases: [byte, bytes]}
+        kb:  {factor: 1000, aliases: [kilobyte, kilobytes]}
+        mb:  {factor: 1000000, aliases: [megabyte, megabytes]}
+        gb:  {factor: 1000000000, aliases: [gigabyte, gigabytes]}
+        tb:  {factor: 1000000000000, aliases: [terabyte, terabytes]}
+        kib: {factor: 1024, aliases: [kibibyte, kibibytes]}
+        mib: {factor: 1048576, aliases: [mebibyte, mebibytes]}
+        gib: {factor: 1073741824, aliases: [gibibyte, gibibytes]}
+
+  clock:
+    enabled: true
+    timeout_ms: 50                  # approved 2026-12-05
+    cost_usd: 0.0
+    prefetch_safe: false            # no argument builder (Q-A2-6 covers calculator only)
+    # User decision Q-A2-7: UTC unless the request's client_hints carry `timezone_hint_key`.
+    default_timezone: UTC
+    timezone_hint_key: timezone     # approved 2026-12-05 (client_hints key name)
+
+  doc_search:
+    enabled: true
+    timeout_ms: 300                 # approved 2026-12-05
+    cost_usd: 0.0
+    prefetch_safe: true             # user decision Q-A2-6 (a): query = request text
+    corpus_dir: docs                # user decision: NeuroRoute's own docs/
+    corpus_glob: "*.md"
+    max_heading_level: 3            # approved 2026-12-05 (split passages at #, ##, ###)
+    top_k: 3                        # approved 2026-12-05
+    bm25_k1: 1.5                    # approved 2026-12-05 (textbook default)
+    bm25_b: 0.75                    # approved 2026-12-05 (textbook default)
+    max_passage_chars: 1200         # approved 2026-12-05
+
+  web_search:
+    enabled: true
+    timeout_ms: 4000                # user decision (room for the DuckDuckGo -> auto fallback)
+    cost_usd: 0.0                   # DuckDuckGo via ddgs: no key, no price
+    prefetch_safe: true             # user decision Q-A2-6 (a): query = request text
+    max_results: 5                  # approved 2026-12-05
+    snippet_max_chars: 400          # approved 2026-12-05
+    # Tried in order (user decision, Q-A2-8): DuckDuckGo first; if it is blocked, returns
+    # nothing or errors, ddgs `auto` (multi-engine). The answering backend is recorded in
+    # the ToolResult value and span meta.
+    backends: [duckduckgo, auto]
+    region: us-en                   # approved 2026-12-05
+    safesearch: moderate            # approved 2026-12-05
+    cassette_dir: cassettes/web_search  # record/replay store (user decision Q-A2-9; docs/06 Rule 7 layout)
+
+# Planner-declared prefetch (pipeline/planner/prefetch.py). A predicted tool is prefetched
+# when its probability is at least `min_probability` and the tool is prefetch_safe.
+prefetch:
+  min_probability: 0.5              # approved 2026-12-05 (matches docs/03 tool-need cut)
+  # Arithmetic span for calculator prefetch; longest match wins (DRAFT — pending user review).
+  calculator_patterns:
+    # "15% of $240", "18.5 percent of 3,420"
+    - '\d[\d,]*(?:\.\d+)?\s*(?:%|percent)\s+of\s+[$€£₹]?\s*\d[\d,]*(?:\.\d+)?'
+    # "1234 * 5678", "(3 + 4) / 2", "240 + 10%", "2^20"; a minus needs spaces around it,
+    # so dates ("2026-12-05") and ranges ("3-4") are not taken as subtraction
+    - '[(]*\s*[$€£₹]?\d[\d,]*(?:\.\d+)?\s*[)]*(?:(?:\s*[+*/^×÷]\s*|\s+-\s+)[(]*\s*[$€£₹]?\d[\d,]*(?:\.\d+)?\s*%?\s*[)]*)+'

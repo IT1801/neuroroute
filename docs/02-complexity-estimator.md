@@ -305,3 +305,77 @@ submission should include this table, filled with measured numbers:
 Showing a trained student matching or beating its hosted teacher at a fraction of the
 latency is a genuinely strong result to present — and if it *doesn't* match, that is also a
 real finding worth reporting rather than hiding.
+
+---
+
+# V0 — risk and tool detection
+
+> Added with the first detector code. The method is the user's decision: keyword rules plus
+> nearest examples, for both risk and tools. How the two are combined, and every number, was
+> approved by the user on 2026-12-05 (`# approved 2026-12-05` in config). The example
+> prompts, lexicon term lists and the test sets are still DRAFTS awaiting user review.
+>
+> **Merge (2026-12-05): one encoder.** The detectors use the ONE shared ONNX encoder the
+> trained router loads (`artifacts/encoder.py`, `SharedResources.text_encoder`); Agent 2's
+> own ONNX loader was deleted. Requests arrive already embedded (`QueryEmbedding`, the
+> router's cleaned text, embed once); examples are embedded with the same encoder at boot.
+> Without the shared encoder they run on rules only, degraded, risk floored at MEDIUM.
+> Factories: `api/deps.py` `build_risk_assessor`, `build_tool_predictor`. Open questions are tracked as Q-A2-n in the build
+> report.
+
+**Code.** `pipeline/signals/lexicon.py` holds the rules. `pipeline/estimator/heuristic.py`
+holds `HeuristicRiskAssessor` (implements `RiskAssessor`) and `HeuristicToolPredictor`
+(implements `ToolPredictor`). Both use the router's encoder (`BAAI/bge-small-en-v1.5`, CLS vector, L2-normalized),
+served with onnxruntime from the `training/onnx_router.py` export behind a `TextEncoder`
+protocol. There is no torch at runtime. The caller may pass a precomputed `embedding`, so
+the estimator encodes once for both detectors. Both compare that embedding with
+example prompts by cosine similarity, taking the mean of the top-k. Each detector emits one
+span with `kind=estimator` and `meta.node="estimator"`. The span records the matched terms
+and the similarities, so the trace can say why a request was routed up. Neither detector
+ever raises. If the encoder files are missing, or it fails or times out, the rules alone decide.
+The risk confidence is then scaled by `encoder_unavailable_factor`, the risk is floored at
+`encoder_unavailable_floor` (MEDIUM, user decision: a degraded assessment is never LOW;
+HIGH from the rules stays HIGH), and the result carries
+`degraded=True` with a reason in `degraded_reasons` (`RiskAssessment`;
+`predict_detailed()` for tools), which the orchestrator copies into the verdict.
+
+**Risk.** Domains and levels are the user's decision: medical → HIGH,
+self-harm/safety → HIGH, legal → MEDIUM, finance → MEDIUM, everything else → LOW. Domains
+are docs/09 `Domain` values, including `Domain.SAFETY`. A
+domain is *raised* when its lexicon matches, or when the request's top-k mean similarity to
+that domain's examples reaches `knn.thresholds[domain]`. The returned value is the highest
+level among raised domains. Its confidence depends on what raised the winning level:
+`keyword_and_examples`, `keyword_only`, `examples_only`, or `no_signal` when nothing did.
+Keyword rules have no negation or context, so they over-match ("medical school
+graduation"). Over-matching routes up, which is the safe direction (D-004).
+
+**Tools.** Each tool's probability is computed independently (multi-label), not by a
+softmax: `P = max(p_rule, p_examples)`. `p_rule` is `rule_probability[tool]` when a rule
+for that tool matches. `p_examples` is
+`sigmoid((sim_tool − max(sim_no_tool, sim_other_tools) − margin_center) / margin_scale)`.
+Comparing against the other tools as well as the "no tool needed" examples (user decision)
+stops nearest examples from firing for several tools at once.
+
+**Evaluation.** Run `PYTHONPATH=src:. python -m bench.eval_detectors [--misses]` on
+`bench/datasets/subsets/{tools,risk}/`. It prints per-tool precision and recall and a risk
+confusion matrix, all labelled *unreviewed draft data, not a result* until the data is
+reviewed.
+
+### Config keys
+
+| File | Key | Meaning |
+|---|---|---|
+| `lexicon.yaml` | `risk.<domain>.level` | risk level a match raises (user decision) |
+| `lexicon.yaml` | `risk.<domain>.terms`, `.patterns` | whole-word phrases and regexes per risk domain |
+| `lexicon.yaml` | `tools.<tool>.terms`, `.patterns` | rule half of tool detection |
+| `risk_examples.yaml` | `encoder.encode_timeout_ms` | timeout when a detector must embed the request itself (no `QueryEmbedding` passed); the encoder is the shared one, shared with tools |
+| `risk_examples.yaml` | `knn.top_k`, `knn.thresholds.<domain>` | nearest-example rule for risk |
+| `risk_examples.yaml` | `confidence.*` | confidence by evidence type, and the factor applied when the encoder is unavailable |
+| `risk_examples.yaml` | `examples.<domain>` | example prompts per risky domain |
+| `tool_examples.yaml` | `rule_probability.<tool>` | P(tool) when a rule fires |
+| `tool_examples.yaml` | `knn.top_k`, `margin_center`, `margin_scale` | nearest-example probability |
+| `tool_examples.yaml` | `examples.<tool>`, `no_tool_examples` | example prompts |
+| `risk_examples.yaml` | `confidence.encoder_unavailable_floor` | lowest risk returned when the encoder is unavailable (user decision: `medium`) |
+| `lexicon.yaml` | `signals.scripts` | Unicode script → `Signals.language` code (`latin` = Latin script, ISO 639-1 only where the script pins down the language; kana absorbs Han) |
+| `lexicon.yaml` | `signals.length_bands.{tiny,short,medium}` | token-count upper bounds for `Signals.length_band` |
+| `lexicon.yaml` | `signals.question_marks`, `arithmetic_patterns`, `temporal_patterns`, `code_patterns`, `url_patterns`, `imperative_verbs` | Stage 2 `Signals` text features (`pipeline/signals/extract.py`) |

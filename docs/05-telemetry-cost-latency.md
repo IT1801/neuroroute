@@ -194,3 +194,44 @@ Before any benchmark number is quoted, verify:
 The fifth item is the subtle one. Speculative parallel execution
 ([01](01-system-architecture.md)) deliberately throws work away; if those spans go
 unrecorded, our cost numbers are understated and the claim is wrong.
+
+## Runtime config keys (Agent 1, V2 runtime)
+
+| File | Key | Meaning |
+|---|---|---|
+| runtime.yaml | `telemetry.spans_path` | JSONL file for spans, request-start records and traces (docs/14), under `paths.output_root` |
+| runtime.yaml | `paths.data_root`, `paths.output_root` | read-only data root (SPROUT, router artifacts, run reports) and writable root; env `NEUROROUTE_DATA_ROOT` / `NEUROROUTE_OUTPUT_ROOT` |
+| runtime.yaml | `retry.{max_retries,base_backoff_ms,max_backoff_ms}` | bounded jittered retry; one span per attempt |
+| runtime.yaml | `openrouter.{base_url,api_key_env,dotenv_file,connect_timeout_ms}` | LIVE provider; key from the first set env var, else the same names in `.env` |
+| runtime.yaml | `cassette.{dir,env_var}` | record/replay of HTTP calls (`NEUROROUTE_CASSETTE=record|replay|off`) |
+| runtime.yaml | `replay.{sprout_dir,file_glob,match_strip_outer_whitespace}` | REPLAY answer source and prompt matching |
+| runtime.yaml | `replay.run_tools` | free local tools that still run in REPLAY (span `meta.replay_answer_ignores_tool=true`); others, e.g. web_search, are skipped |
+| runtime.yaml | `estimator.run_id` | the router's source run; must equal router.json `source_run_id` |
+| runtime.yaml | `estimator.router_dir` | neutral router artifact dir (training/export_router.py), under `paths.data_root`; env `NEUROROUTE_ROUTER_DIR` wins |
+| runtime.yaml | `estimator.threads` | onnxruntime intra-op and LightGBM predict threads per routing call; changes latency only, never outputs |
+| runtime.yaml | `estimator.{timeout_ms,warm_up}` | per-step timeout (encode, heads); load the encoder at boot |
+| runtime.yaml | `wiring.*` | `pkg.module:factory` for each component, called as `factory(cfg, paths)`, plus `shared=SharedResources(text_encoder=...)` if the factory declares `shared`; null = not wired. Agent 2/3 factories live in `api/deps.py`; all slots are wired. Agent 2's `SignalExtractor` has no slot yet (TODO) |
+| runtime.yaml | `wiring.prefetch_planner` | builds prefetch tool arguments (Agent 2); null = doc_search/web_search get the raw query, no other tool is prefetched |
+| models.yaml | `roles.*.timeout_ms` | per-call timeout, always bounded by the request deadline |
+| models.yaml | `roles.*.latency.{ttft_ms,output_tokens_per_s}` | REPLAY latency ESTIMATE `ttft_ms + tokens_out / output_tokens_per_s`. Single source of truth (user decision 2026-12-05) for the pipeline and the benchmark harness: small 110/260, medium 240/140, large 380/90, verifier 260/120, vision_verifier 300/130 |
+| tiers.yaml | `request_deadline_ms` | hard wall-clock cap per request |
+| tiers.yaml | `plan_estimate.{tokens_in,tokens_out,tool_ms}` | pre-flight per-node estimates for budget checks |
+| tiers.yaml | `t0.templates`, `t0.cache.*`, `t0.normalise.*` | T0 greeting replies, answer-cache file (`{mode}` in the path) and key normalisation. Answers whose risk is in `planner.risk_to_t3` (or unknown) are never cached or served |
+
+**Estimator spans.** `embed` (the one query embedding, shared with risk / tool / tier;
+meta.result `{encoder, dim, chars}`), then `risk`, `tool_predictor`, `tier_heads` in
+parallel; all with `node: estimator`. The knob pair (a, b) is read from router.json
+`two_step_targets` at boot.
+
+**Span meta written by the runtime.** `node` (docs/14 graph id), `from` (predecessors,
+critical path first), `mode` (`live`/`replay`), `latency_source` (`measured`/`estimated`;
+estimated spans also carry `measured_ms`). Model spans add `role`, `retry`,
+`finish_reason`, `provider_model`, `logprobs`, and in replay `replay.{sprout_key,
+sprout_column, matched_exactly}`. Tool spans add `tool`, `phase` (`prefetch`/`reactive`),
+`args_sha`, and in replay `skipped`. Verifier spans add `verifier_model`, and the replay
+stand-in adds `stand_in`, `live_verifier_model`, `sprout_score`, `label`.
+
+**Replay latency is ESTIMATED.** SPROUT stores no latency. Replayed model spans carry the
+estimate as `duration_ms`; `Response.total_ms` = measured wall-clock + Σ(estimate −
+measured) over estimated spans, and `Response/Trace.latency_estimated` is true. These
+numbers are not measurements and must not be reported as results (D-012).

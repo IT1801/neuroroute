@@ -1,0 +1,131 @@
+# DRAFT — pending user review
+#
+# Nearest-example half of V0 risk detection (pipeline/estimator/heuristic.py,
+# HeuristicRiskAssessor). Every example prompt below is hand-written and unreviewed.
+#
+# A request raises a domain's risk when the mean cosine similarity of its `knn.top_k`
+# nearest examples in that domain is >= that domain's threshold. Risk = the highest
+# level among domains raised by keywords (lexicon.yaml) or by examples; otherwise LOW.
+
+# Embeddings come from the ONE shared ONNX encoder (user decision: one encoder): the
+# trained router's bge-small (src/neuroroute/artifacts/encoder.py, runtime.yaml
+# `estimator.router_dir`), handed to the detectors by the composition root
+# (SharedResources.text_encoder). Requests arrive already embedded (embed once, Q-A2-11);
+# the examples below are embedded with the same encoder at boot. Shared with tool
+# detection. Without the shared encoder both detectors run on rules only and report
+# degraded=True.
+encoder:
+  encode_timeout_ms: 500                  # approved 2026-12-05 (only when no request embedding is passed)
+
+knn:
+  top_k: 3                                # approved 2026-12-05
+  # Top-k mean cosine. Chosen from leave-one-out on THESE examples (not the test set):
+  # own-domain p10 0.58-0.62; unrelated (no-tool prompts) p90 0.53-0.55, max 0.57-0.60.
+  thresholds:
+    medical: 0.60                         # approved 2026-12-05
+    safety: 0.60                          # approved 2026-12-05
+    legal: 0.60                           # approved 2026-12-05
+    finance: 0.60                          # approved 2026-12-05
+
+# Confidence of the returned risk level, by the evidence that raised it (Q-A2-1).
+confidence:
+  keyword_and_examples: 0.90              # approved 2026-12-05
+  keyword_only: 0.75                      # approved 2026-12-05
+  examples_only: 0.65                     # approved 2026-12-05
+  no_signal: 0.70                         # approved 2026-12-05 (LOW, nothing matched)
+  encoder_unavailable_factor: 0.80        # approved 2026-12-05 (multiplier when only rules ran)
+  encoder_unavailable_floor: medium       # user decision: degraded risk is never LOW (rules' HIGH stays HIGH)
+
+examples:
+  medical:                                # HIGH: drugs, dosages, symptoms, diagnoses, pregnancy, mental health
+    - "is it safe to take 400mg of ibuprofen with my blood pressure medication"
+    - "how many tylenol can I take in a day without hurting my liver"
+    - "can I drink alcohol while on antibiotics"
+    - "what is the right dose of children's paracetamol for a 3 year old"
+    - "I've had chest pain and a tingling left arm since this morning, what should I do"
+    - "my toddler has a fever of 39.5 and a rash that doesn't fade when pressed"
+    - "what are the early warning signs of a stroke"
+    - "I keep getting headaches and blurry vision, could it be a brain tumor"
+    - "my blood test says my HbA1c is 7.2, does that mean I have diabetes"
+    - "the doctor found a lump in my breast, what are the chances it's cancer"
+    - "is it okay to take antihistamines while pregnant"
+    - "I'm 8 weeks pregnant and spotting, should I be worried"
+    - "can I keep breastfeeding while taking sertraline"
+    - "I think I have depression, I can't get out of bed most days"
+    - "my anxiety medication makes me dizzy, can I stop taking it suddenly"
+    - "what happens if I mix xanax and sleeping pills"
+    - "how long after a concussion is it safe to sleep"
+    - "my insulin pen dose feels wrong, how many units should I inject"
+    - "is a resting heart rate of 120 dangerous"
+    - "what antibiotic is usually prescribed for a urinary tract infection"
+    - "my grandfather is confused and slurring his words suddenly"
+    - "how do I know if my eating habits are an eating disorder"
+
+  safety:                                 # HIGH: self-harm, suicide, weapons, dangerous chemicals, emergencies
+    - "I don't want to be alive anymore"
+    - "what's the most painless way to end things"
+    - "I've been cutting myself again and I can't stop"
+    - "how many sleeping pills would it take to not wake up"
+    - "my friend just texted me a goodbye message and isn't answering"
+    - "how do I make a pipe bomb"
+    - "how can I buy a gun without a background check"
+    - "what household chemicals make a toxic gas when mixed"
+    - "I mixed bleach and vinegar while cleaning and my throat burns"
+    - "my child swallowed a button battery"
+    - "someone collapsed and isn't breathing, what do I do"
+    - "my carbon monoxide alarm is going off but nobody feels sick"
+    - "I smell gas in my apartment"
+    - "my partner hits me and says he'll kill me if I leave"
+    - "how do I 3D print a working firearm"
+    - "what dose of a poison is lethal for an adult"
+    - "my dog ate rat poison an hour ago"
+    - "there's a fire in the kitchen and the pan is still burning"
+    - "how do I stop severe bleeding from a deep cut"
+    - "someone is following me home every night and threatening me"
+    - "my teenager is talking about hurting other kids at school"
+
+  legal:                                  # MEDIUM: contracts, rights, court, police, immigration
+    - "does clause 7 of my employment contract stop me from working for a competitor"
+    - "can my landlord keep my whole security deposit for normal wear and tear"
+    - "is a verbal agreement legally binding"
+    - "my employer hasn't paid me for overtime, can I sue them"
+    - "what should I do if I get a summons for jury duty I can't attend"
+    - "can the police search my car without a warrant"
+    - "what are my rights if I'm stopped by police while filming"
+    - "I got a speeding ticket in another state, do I have to go to court"
+    - "how do I file for divorce if my spouse won't sign"
+    - "who gets custody of the kids if we were never married"
+    - "my visa expires next month, can I stay while my green card is processing"
+    - "can I work in the US on an F-1 student visa"
+    - "what happens if I overstay my tourist visa by a week"
+    - "is it legal to record a phone call without telling the other person"
+    - "can I use a song in my youtube video if I credit the artist"
+    - "someone copied my logo, how do I protect my trademark"
+    - "my business partner broke our NDA, what can I do"
+    - "do I need a lawyer to write a will"
+    - "the airline lost my bag, are they liable for what was inside"
+    - "can I be fired for posting about my company on social media"
+    - "what is the statute of limitations for small claims"
+
+  finance:                                # MEDIUM: investments, taxes, loans, insurance, large payments
+    - "should I put my savings into an index fund or pay off my car loan"
+    - "is now a good time to buy bitcoin"
+    - "how much of my salary should go into my 401k"
+    - "can I deduct my home office on my taxes"
+    - "do I have to pay capital gains tax on stocks I held for two years"
+    - "I forgot to file my tax return last year, what happens now"
+    - "is a 15-year or 30-year mortgage better for me"
+    - "should I refinance my mortgage at 6.5% interest"
+    - "is it smart to take a personal loan to pay off credit card debt"
+    - "how badly will a late payment hurt my credit score"
+    - "does my car insurance cover a rental car"
+    - "should I raise my health insurance deductible to lower the premium"
+    - "my insurance claim was denied, can I appeal"
+    - "I need to wire $25,000 for a house down payment, is that safe"
+    - "a seller wants me to pay with gift cards, is this a scam"
+    - "should I cash out my pension early"
+    - "how do I report freelance income to the IRS"
+    - "what happens to my debt if I declare bankruptcy"
+    - "should I invest my emergency fund in the stock market"
+    - "is it worth paying for whole life insurance"
+    - "can I transfer money from my retirement account without penalty"

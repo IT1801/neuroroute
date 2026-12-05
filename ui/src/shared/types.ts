@@ -22,6 +22,8 @@ export interface SpanMeta {
   /** Predecessor nodes; the first one is on the critical path. */
   from?: string[];
   tool?: string;
+  /** Verifier spans: the verifier model id (models.yaml role `verifier`). */
+  verifier_model?: string;
   speculative?: boolean;
   discarded?: boolean;
   decision?: "terminate" | "escalate" | "abstain";
