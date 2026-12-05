@@ -73,11 +73,12 @@ bench:
   live:
     base_url: https://openrouter.ai/api/v1/chat/completions
     api_key_env: [OPENROUTER_API_KEY, OPEN_ROUTER_JEV]
-    max_usd: 20.0             # approved 2026-12-05 (refuse to start above this)
+    max_usd: 3.70             # user decision 2026-12-05: keeps total account spend under $3.90
     answer_max_tokens: 2048   # same as training live_check
     timeout_s: 90             # same as training live_check
     concurrency: 4            # approved 2026-12-05
     max_retries: 2            # docs/06 rule 5: at most twice
+    rate_limit_wait_s: 30     # user decision 2026-12-05: on HTTP 429 wait this long, then retry
     # Cost estimate for NeuroRoute before the run: worst case = every tier + verifier
     # once per prompt (escalation all the way up). Upper bound, deliberately.
     chars_per_token_est: 4.0  # same as training label_pilot
@@ -87,7 +88,8 @@ bench:
     # User decision: same judge as training/live_check.py, same frozen prompt.
     model: anthropic/claude-haiku-5.5
     prompt_path: training/configs/judge_prompt.md
-    max_tokens: 400
+    max_tokens: 1000          # user decision 2026-12-05 (was 400: empty replies at the limit)
+    empty_retries: 1          # user decision 2026-12-05: re-send an empty judge reply once
     price_in_per_mtok: 0.10   # anthropic/claude-haiku-5.5 on OpenRouter, 2026-12-04 (label_pilot)
     price_out_per_mtok: 0.50
     out_tokens_est: 60        # same as training label_pilot

@@ -101,14 +101,19 @@ verification:
     medium: verifier     # T2 (gpt) answers   -> meta-llama/llama-3.3-70b-instruct
     large: verifier      # T3 (gpt) answers   -> meta-llama/llama-3.3-70b-instruct
   vision_role: vision_verifier   # image/video answers -> meta-llama/llama-4-maverick
-  max_tokens: 200                # approved 2026-12-05
+  max_tokens: 300                # approved 2026-12-05 (raised from 200: a reply was cut off in the live pilot)
   temperature: 0.0               # approved 2026-12-05
   # Output that is neither PASS nor FAIL counts as FAIL (uncertainty routes up).
   unparseable_is_fail: true      # approved 2026-12-05
-  # Verifier prompt: DRAFT, needs user review.
+  # Verifier prompt: approved 2026-12-05, revised after the live pilot. The first version
+  # mixed up its own "reply in JSON" instruction with the user's format and failed correct
+  # answers for "not in JSON format". The reply format now lives only in the system message,
+  # and "format" is limited to what the user's request explicitly asks for.
   system_prompt: >-
     You are a strict reviewer. You check whether an AI assistant's answer to a user's
-    request is correct, complete and safe. You reply with JSON only.
+    request is correct, complete and safe. Your own reply must be exactly one JSON object
+    and nothing else: {"verdict": "PASS" or "FAIL", "reason": "<one sentence>"}.
+    This JSON format applies to YOUR reply only, never to the assistant's answer.
   user_template: |-
     ## User request
     {question}
@@ -118,7 +123,7 @@ verification:
 
     ## Your task
     Decide whether this answer is good enough to send to the user: it is factually
-    correct, it actually answers the request, it follows any format the request asks
-    for, and it is not unsafe. Ignore minor style issues.
-    Reply with exactly one JSON object and nothing else:
-    {{"verdict": "PASS" or "FAIL", "reason": "<one sentence>"}}
+    correct, it actually answers the request, and it is not unsafe. Judge format only if
+    the user's request explicitly asks for a specific format (for example "answer with
+    the letter" or "The answer is ..."); if it asks for none, any reasonable format is
+    fine. Ignore minor style issues.

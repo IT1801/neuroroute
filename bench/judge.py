@@ -2,7 +2,8 @@
 
 Same prompt and model as training/live_check.py (user decision), so live benchmark scores
 and the earlier live check are on one scale. The judge sees question, reference and
-answer, never which policy produced the answer.
+answer, never which policy produced the answer. max_tokens is higher than live_check's and an
+empty reply is retried (D-025, live evaluation).
 """
 
 from __future__ import annotations
@@ -45,13 +46,17 @@ class Judge:
     async def score(self, question: str, reference: str, answer: str) -> tuple[float | None, str]:
         """(score, error). Never raises; score is None when the judge call or parse fails."""
         j = self.cfg.judge
-        rec = await self.client.chat(
-            j.model,
-            self.render(question, reference, answer),
-            j.max_tokens,
-            (j.price_in_per_mtok, j.price_out_per_mtok),
-        )
+        prompt = self.render(question, reference, answer)
+        price = (j.price_in_per_mtok, j.price_out_per_mtok)
+        rec = await self.client.chat(j.model, prompt, j.max_tokens, price)
         if not rec.cached:
+            self.spent_usd += rec.cost_usd or 0.0
+        # An empty reply (seen in the live pilot) is re-sent up to `judge.empty_retries` times
+        # (user decision 2026-12-05); still empty afterwards -> unscored, reported as such.
+        for _ in range(j.empty_retries):
+            if not (rec.ok and not rec.text.strip()):
+                break
+            rec = await self.client.chat(j.model, prompt, j.max_tokens, price, refresh=True)
             self.spent_usd += rec.cost_usd or 0.0
         if not rec.ok:
             return None, f"judge call failed: {rec.error}"

@@ -171,11 +171,11 @@ def reliability(r: BenchReport, outcomes: list[ItemOutcome], out: Path, bins: in
 def render_all(run_dir: Path, reliability_bins: int = 10) -> list[Path]:
     """reliability_bins: docs/08 "Reliability curve … 10 bins"."""
     r = BenchReport.model_validate_json((run_dir / "report.json").read_text())
-    outcomes = [
-        ItemOutcome.model_validate(json.loads(line))
-        for line in (run_dir / "scores.jsonl").read_text().splitlines()
-        if line.strip()
-    ]
+    # Failed calls (e.g. HTTP 429) are written with latency_ms = None and are not charted;
+    # the report lists them as unscored.
+    lines = (run_dir / "scores.jsonl").read_text().splitlines()
+    rows = [json.loads(ln) for ln in lines if ln.strip()]
+    outcomes = [ItemOutcome.model_validate(d) for d in rows if d.get("latency_ms") is not None]
     out = run_dir / "charts"
     out.mkdir(exist_ok=True)
     made = [

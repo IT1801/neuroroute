@@ -104,9 +104,18 @@ class LiveClient:
             )
 
     async def chat(
-        self, model: str, content: str, max_tokens: int, price: tuple[float, float]
+        self,
+        model: str,
+        content: str,
+        max_tokens: int,
+        price: tuple[float, float],
+        refresh: bool = False,
     ) -> CallResult:
-        """`price` = (USD in, USD out) per 1M tokens, used when the provider omits cost."""
+        """`price` = (USD in, USD out) per 1M tokens, used when the provider omits cost.
+
+        `refresh=True` skips the cache lookup and re-sends; the new reply replaces the cached
+        one (the cache file is append-only and the last line for a key wins on load).
+        """
         body = {
             "model": model,
             "messages": [{"role": "user", "content": content}],
@@ -115,7 +124,7 @@ class LiveClient:
             "usage": {"include": True},
         }
         ck = ResponseCache.key(body)
-        if ck in self.cache.items:
+        if not refresh and ck in self.cache.items:
             return self.cache.items[ck].model_copy(update={"cached": True})
         try:
             self.check_cap()
@@ -158,6 +167,10 @@ class LiveClient:
                     err = f"HTTP {r.status_code}: {json.dumps(data)[:300]}"
                     if r.status_code not in _RETRY_STATUS:
                         break
+                    if r.status_code == 429 and attempt < lc.max_retries:
+                        # Per-minute provider limits reset on a minute window (D-025).
+                        await asyncio.sleep(lc.rate_limit_wait_s)
+                        continue
                 except (httpx.TimeoutException, httpx.TransportError, ValueError) as e:
                     err = f"{type(e).__name__}: {e}"
                 await asyncio.sleep((2**attempt) + random.random())  # noqa: S311 - jitter

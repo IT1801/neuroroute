@@ -639,6 +639,27 @@ The agents' remaining smaller recommendations were accepted as a batch on the sa
   answer. The headline claim comes from routing without escalation. Live results replace the
   table when available.
 
+**Live evaluation (user decisions, 2026-12-05):**
+
+- **Budget.** Total live spend has a hard cap of $3.90 on the account. `live.max_usd` is $3.70,
+  because $0.15 was already spent on pilots. The run uses the largest `--limit` whose
+  worst-case estimate fits under the cap: 236 of the 300 sampled prompts, all five policies.
+  The sample order is shuffled, so the first 236 keep the dataset mix.
+- **Verifier prompt revised.** In the live pilot the verifier failed correct answers as
+  "not in JSON format", because it applied its own reply format to the answer it was checking.
+  Now the reply format appears only in the system message, and format is judged only when
+  the user's request asks for a specific one. Verifier `max_tokens` went from 200 to 300.
+- **Judge.** `max_tokens` went from 400 to 1000, because some Haiku replies were empty at the
+  limit. An empty reply is re-sent once (`judge.empty_retries: 1`). If it is still empty, the
+  item stays unscored and is reported as unscored. The judge prompt and model are unchanged.
+  `max_tokens` now differs from `training/live_check.py`.
+- **Rate limit.** In the first live run, 98 of the B0 calls hit OpenRouter's new-account limit
+  of 20 requests per minute for gpt-4o. A pipeline call was also rate-limited on 8 of the 472
+  NeuroRoute requests. Only B0 was re-run, at concurrency 1, and its rows were merged into
+  the report (`runs/bench-live236-merged-*`, merge script kept in the run directory). The 8
+  NeuroRoute requests are disclosed and were not re-run. On HTTP 429 the client now waits
+  `live.rate_limit_wait_s` (30 s) before retrying.
+
 ---
 
 # Open questions

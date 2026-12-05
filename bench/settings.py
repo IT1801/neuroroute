@@ -68,6 +68,7 @@ class LiveCfg(_Strict):
     timeout_s: float
     concurrency: int
     max_retries: int
+    rate_limit_wait_s: float
     chars_per_token_est: float
     cache_dir: Path
 
@@ -76,6 +77,7 @@ class JudgeCfg(_Strict):
     model: str
     prompt_path: Path
     max_tokens: int
+    empty_retries: int
     price_in_per_mtok: float
     price_out_per_mtok: float
     out_tokens_est: int
