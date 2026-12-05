@@ -110,7 +110,9 @@ def load_settings(config_dir: Path | None = None, resolve_router_knob: bool = Tr
         cfg = cfg.model_copy(update={"runtime": rt})
     if resolve_router_knob:
         src = cfg.thresholds.planner.router_knob_source
-        knob = resolve_knob(paths.data(rt.estimator.router_dir), src.run_id, src.target)
+        knob = cfg.thresholds.planner.router_knob_override or resolve_knob(
+            paths.data(rt.estimator.router_dir), src.run_id, src.target
+        )
         planner = cfg.thresholds.planner.model_copy(update={"router_knob": knob})
         cfg = cfg.model_copy(
             update={"thresholds": cfg.thresholds.model_copy(update={"planner": planner})}

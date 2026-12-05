@@ -660,6 +660,63 @@ The agents' remaining smaller recommendations were accepted as a batch on the sa
   NeuroRoute requests are disclosed and were not re-run. On HTTP 429 the client now waits
   `live.rate_limit_wait_s` (30 s) before retrying.
 
+## D-026 — Planner re-tuned on live grades (amends D-024 rule 3 and the router knob)
+
+**Status:** accepted 2026-12-05 (user decisions). The held-out check did **not** confirm it (below).
+Kept as the default by user decision 2026-12-06.
+
+**Context.** The live 236-prompt run scored 0.630, against 0.716 for always-GPT-4o. A free
+diagnosis on cached live answers found two causes:
+- **Rule 3 bypassed the router.** On 304 of 472 requests, rule 3 ("a tool is predicted → T2 +
+  tools") picked the tier before the router was consulted. The calculator alone triggered it
+  244 times.
+- **The 0.85 threshold trusted GPT-4o-mini too much.** That threshold was calibrated on
+  SPROUT's judge. On the 188 prompts routed to mini, mini scored 0.640 and GPT-4o 0.728.
+
+Answers through the pipeline scored about the same as plain answers from the same model
+(within 0.03). The loss comes from tier choice, not from the pipeline's handling of the answer.
+
+**Decision.**
+- `planner.tools_force_t2: false`. Predicted tools are still prefetched at every tier, and
+  the router picks the tier. Risk-first (rule 1) and vision (rule 2) are unchanged.
+- `planner.router_knob_override: {a: 0.99, b: 0.95}`. T1 stays on at a = 0.99 (user's choice).
+- **Escalation stays in the code.** In the 236-prompt run it added cost but no quality, so the
+  held-out check measures routing only (no escalation).
+
+**How b was chosen.** Planner settings were simulated on cached live answers: plain T1, T2 and
+T3 answers, each graded by Haiku. This is in-sample on the same 236 prompts and therefore
+optimistic. The current setting simulated to 0.632, matching the real 0.630.
+- With a = 0.99 and b = 0.95, the simulation gave 0.701 at 0.68× GPT-4o's cost.
+- A random router with the same tier mix scored 0.676.
+
+**Held-out check.** The 64 sampled prompts not used for tuning (`bench.run --offset 236`), run
+on B0 and NeuroRoute without escalation. At this size the 95 % CI is about ±0.08, so the check
+can show "no significant difference from GPT-4o" but cannot prove "better".
+
+**Held-out result** (`runs/bench-heldout64-20261205T143102Z`). The laptop slept during the
+run, and 17 of 64 requests failed with network timeouts. On the 47 clean requests:
+
+| | Quality | Δ vs GPT-4o [95 % CI] | Cost / 1k | p50 / p95 latency |
+|---|---|---|---|---|
+| NeuroRoute | 0.600 | −0.068 [−0.164, +0.023] | $5.23 | 5.3 s / 14.8 s |
+| Always GPT-4o | 0.668 | — | $4.00 | 2.6 s / 4.9 s |
+
+The simulation was optimistic because it used plain answers and so missed two effects:
+- **Abstentions at T3:** with no higher tier to escalate to, a verifier FAIL on a T3 answer
+  becomes an abstention. This happened on 17 % of requests, and an abstention scores 0.
+- **Costlier GPT-4o calls:** 14 of 62 requests made a second generation call for a tool round
+  trip, and prefetched tool output lengthens prompts. This made NeuroRoute's GPT-4o spend
+  higher than plain GPT-4o's.
+
+**User decision 2026-12-06:** stop paid runs (total spend $3.32 of the $3.90 cap). Keep this
+planner setting as the default and report the result as measured.
+
+Candidate fixes, none of them tested:
+- Return the T3 answer flagged low-confidence instead of abstaining at the top tier. This
+  would amend D-010 for the no-higher-tier case.
+- Offer native tool calling only when a tool is predicted.
+- Retrain the router heads on labels from the live judge.
+
 ---
 
 # Open questions

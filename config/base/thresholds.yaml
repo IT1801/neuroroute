@@ -6,12 +6,21 @@ planner:
   risk_to_t3: [high, critical]
   # Rule 3: any predicted tool with P(needed) above this -> T2 + tools (and is prefetched).
   tool_probability_threshold: 0.5   # approved 2026-12-05 (docs/03 uses 0.5)
+  # User decision 2026-12-05 (D-026): a predicted tool no longer forces T2. Tools are still
+  # prefetched; the router picks the tier. In the live run the calculator alone sent 52% of
+  # requests to GPT-4o-mini this way, past the router. true = the old rule 3.
+  tools_force_t2: false
   # Rules 4/5: knob pair (a, b) of the trained router, resolved at boot from
   # <data_root>/runs/<run_id>/report.json -> two_step.lgbm.targets[<target>].knob.
   # User decision: the 98% target (a=0.99, b=0.85 in that report).
   router_knob_source:
     run_id: sprout-lgbm-v6-knn-20261203T211201Z
     target: "98%"
+  # User decision 2026-12-05 (D-026): knob re-tuned on live Haiku grades (236 prompts,
+  # in-sample), confirmed on held-out prompts. Was a=0.99, b=0.85 from the source above.
+  router_knob_override:
+    a: 0.99
+    b: 0.95
 
 # REPLAY mode only: the verifier stand-in passes an answer iff its stored SPROUT judge score
 # is at least this. User decision; equals training/configs/sprout_tier.yaml

@@ -65,7 +65,7 @@ async def test_replay_routes_end_to_end(tmp_path: Path) -> None:
     assert st.cfg.thresholds.planner.router_knob is not None
     assert (st.cfg.thresholds.planner.router_knob.a, st.cfg.thresholds.planner.router_knob.b) == (
         0.99,
-        0.85,
+        0.95,  # D-026 override (was 0.85 from the router report)
     )
     rt = await build_runtime(
         RunMode.REPLAY,

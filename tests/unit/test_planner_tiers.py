@@ -71,12 +71,23 @@ def test_vision_never_below_t2() -> None:
     assert select_tier(verdict(p1=1.0), v, TH).tier is Tier.T2
 
 
-def test_tool_need_goes_to_t2_with_prefetch() -> None:
+def test_tool_need_is_prefetched_but_router_picks_tier() -> None:
+    # D-026: a predicted tool no longer forces T2; the router picks the tier.
+    tools = {ToolName.CLOCK: 0.9, ToolName.CALCULATOR: 0.6}
+    c = select_tier(verdict(p1=1.0, tools=tools), None, TH)
+    assert c.tier is Tier.T1 and c.rule == 4
+    assert c.prefetch == [ToolName.CLOCK, ToolName.CALCULATOR]  # most likely first
+    c = select_tier(verdict(p1=0.0, p2=0.0, tools=tools), None, TH)
+    assert c.tier is Tier.T3 and c.prefetch == [ToolName.CLOCK, ToolName.CALCULATOR]
+
+
+def test_tool_need_goes_to_t2_when_forced() -> None:
+    th = TH.model_copy(update={"tools_force_t2": True})
     c = select_tier(
-        verdict(p1=1.0, tools={ToolName.CLOCK: 0.9, ToolName.CALCULATOR: 0.6}), None, TH
+        verdict(p1=1.0, tools={ToolName.CLOCK: 0.9, ToolName.CALCULATOR: 0.6}), None, th
     )
     assert c.tier is Tier.T2 and c.rule == 3
-    assert c.prefetch == [ToolName.CLOCK, ToolName.CALCULATOR]  # most likely first
+    assert c.prefetch == [ToolName.CLOCK, ToolName.CALCULATOR]
 
 
 def test_tool_at_threshold_is_not_a_need() -> None:

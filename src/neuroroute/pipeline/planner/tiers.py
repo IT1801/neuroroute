@@ -3,7 +3,8 @@
 First match wins:
   1. risk in `risk_to_t3` (HIGH, CRITICAL) or risk unknown        -> T3
   2. vision input                                                -> VisionRouter's tier
-  3. any tool probability > `tool_probability_threshold`        -> T2 + tools
+  3. any tool probability > `tool_probability_threshold`        -> T2 + tools,
+     only when `tools_force_t2` is true (off since D-026: the router picks the tier)
   4. P(T1 good) >= a                                             -> T1
   5. P(T2 good) >= b                                             -> T2
   6. otherwise, or the estimator is unavailable                  -> T3
@@ -72,8 +73,8 @@ def select_tier(
             vision=vision,
         )
 
-    # 3. A predicted tool need.
-    if tools:
+    # 3. A predicted tool need (only when configured to force a tier; D-026).
+    if tools and th.tools_force_t2:
         probs = ", ".join(f"{t.value}={verdict.needs_tools[t]:.2f}" for t in tools)
         return TierChoice(
             tier=Tier.T2,
@@ -89,12 +90,14 @@ def select_tier(
             tier=Tier.T3,
             rule=RULE_FALLBACK,
             rationale="estimator unavailable; uncertainty routes up -> T3",
+            prefetch=tools,
         )
     if odds.p_t1_good >= knob.a:
         return TierChoice(
             tier=Tier.T1,
             rule=RULE_T1,
             rationale=f"P(T1 good)={odds.p_t1_good:.3f} >= a={knob.a} -> T1",
+            prefetch=tools,
         )
     if odds.p_t2_good >= knob.b:
         return TierChoice(
@@ -104,6 +107,7 @@ def select_tier(
                 f"P(T1 good)={odds.p_t1_good:.3f} < a={knob.a}; "
                 f"P(T2 good)={odds.p_t2_good:.3f} >= b={knob.b} -> T2"
             ),
+            prefetch=tools,
         )
     return TierChoice(
         tier=Tier.T3,
@@ -112,4 +116,5 @@ def select_tier(
             f"P(T1 good)={odds.p_t1_good:.3f} < a={knob.a}; "
             f"P(T2 good)={odds.p_t2_good:.3f} < b={knob.b} -> T3"
         ),
+        prefetch=tools,
     )

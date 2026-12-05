@@ -219,7 +219,54 @@ Run: `runs/bench-live236-merged-20261205T121354Z`. An abstention is scored 0.
   in 8 of 472 NeuroRoute requests, which were not re-run.
 - **Unscored:** 4 of 1,180 grades.
 
-Details are in [D-025](docs/10-decisions.md).
+Details are in [D-025](docs/10-decisions.md). The table above used the original planner
+settings.
+
+### Why it fell short, and a re-tuning attempt
+
+We diagnosed the shortfall at no cost, using the cached live answers:
+
+- **A planner rule bypassed the router.** "A tool is predicted → use T2 + tools" chose the tier
+  on 64 % of requests before the router was consulted. The calculator alone triggered it on
+  244 of 472.
+- **The router was calibrated on a more lenient judge.** It learned when GPT-4o-mini is "good
+  enough" from SPROUT's judge, under which mini reaches 95 % of GPT-4o. Under the stricter
+  live judge, the prompts routed to mini scored 0.640, against 0.728 for GPT-4o on the same
+  prompts.
+- **The pipeline itself did not hurt answers.** Answers through the pipeline scored within 0.03
+  of plain answers from the same model.
+
+**The change ([D-026](docs/10-decisions.md), now the default):**
+- Tools are still prefetched, but the router always picks the tier.
+- The GPT-4o-mini threshold was raised from 0.85 to 0.95.
+- Simulated on the same 236 prompts (in-sample, so optimistic), this reached 0.701 against
+  GPT-4o's 0.716, at 0.68× the cost.
+
+**Held-out check (64 prompts never used for tuning, routing only):**
+- The laptop slept during the run, which broke 17 requests with network timeouts.
+- On the other 47:
+
+| System | Quality | Δ vs GPT-4o [95 % CI] | Cost / 1k | p50 / p95 latency | Abstained |
+|---|---|---|---|---|---|
+| Always GPT-4o (T3) | 0.668 | — | $4.00 | 2.6 s / 4.9 s | — |
+| NeuroRoute, re-tuned | 0.600 | −0.068 [−0.164, +0.023] | $5.23 | 5.3 s / 14.8 s | 17 % |
+
+The re-tuning **did not hold up**. The simulation used plain model answers, so it missed two
+effects of the real pipeline:
+- **Abstentions:** with 69 % of prompts now at GPT-4o, a verifier FAIL on a GPT-4o answer has
+  no higher tier to go to. Those requests abstain, and an abstention scores 0.
+- **Higher GPT-4o cost:** about 1 in 4 requests made a second GPT-4o call for a tool round
+  trip, and prefetched tool output lengthens the prompt. This made the pipeline cost more
+  than plain GPT-4o.
+
+Runs: `runs/bench-heldout64-20261205T143102Z`; analysis scripts are in its `analysis/`
+folder.
+
+**What we would change next.** None of these has been tested yet.
+- Return GPT-4o's answer with a low-confidence flag instead of abstaining when nothing is
+  above it.
+- Offer tool calling only when a tool is actually predicted.
+- Retrain the router heads on labels from the live judge.
 
 ### Router alone, offline (5,526 eval prompts)
 

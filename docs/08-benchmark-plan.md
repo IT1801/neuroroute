@@ -307,6 +307,7 @@ model and tier that produced `text`, which may be an earlier attempt (`best_of`)
 python -m bench.run --mode replay --data-root <checkout with training/cache>
 python -m bench.run --mode live --dry-run        # spend estimate only, no key needed
 python -m bench.run --mode live --limit 5        # paid pilot
+python -m bench.run --mode live --offset 236      # held-out slice of the same seeded sample (D-026)
 python -m bench.run --mode live                  # full run, cap-checked
 python -m bench.report runs/bench-<name>-<ts>/report.json   # markdown for the README
 python -m bench.charts runs/bench-<name>-<ts>               # re-render charts
@@ -356,6 +357,7 @@ tier. This is a user decision.
 | `stats.bootstrap_resamples`, `bootstrap_seed`, `ci_level` | bootstrap CIs |
 | `random_router.seed`, `match_on`, `t0_maps_to` | B2 assignment |
 | `pipeline.factory`, `concurrency`, `timeout_s` | pipeline seam |
-| `live.*` | OpenRouter transport, spend cap `max_usd`, cache dir |
+| `live.*` | OpenRouter transport, spend cap `max_usd`, cache dir; `rate_limit_wait_s`: wait before retrying an HTTP 429 (D-025) |
+| `judge.max_tokens`, `judge.empty_retries` | judge reply limit (1000) and how often an empty reply is re-sent (1) (D-025) |
 | `judge.*` | judge model, prompt path, prices for the estimate |
 | `spotcheck.n`, `spotcheck.seed` | size and seed of the spot-check sheet |

@@ -63,6 +63,10 @@ GRAPH_NODES = {
 }
 
 
+# Router odds that pick T2 under the test knob (a=0.99, b=0.85).
+T2_ODDS = (0.5, 0.9)
+
+
 async def runtime(
     tmp: Path,
     *,
@@ -206,6 +210,7 @@ async def test_tools_prefetched_in_parallel_and_offered_natively(tmp_path: Path)
     rt, _, _ = await runtime(
         tmp_path,
         passes={"medium": True},
+        odds=T2_ODDS,  # D-026: tools no longer pick T2; the router does
         tools={ToolName.CALCULATOR: 0.9},
         catalogue={ToolName.CALCULATOR: calc, ToolName.CLOCK: clock},
         models=FakeModelClient(responder=responder),
@@ -235,6 +240,7 @@ async def test_tool_failure_becomes_result_not_exception(tmp_path: Path) -> None
     rt, _, _ = await runtime(
         tmp_path,
         passes={"medium": True},
+        odds=T2_ODDS,  # D-026: tools no longer pick T2; the router does
         tools={ToolName.CALCULATOR: 0.9},
         catalogue={ToolName.CALCULATOR: calc},
         prefetch=ArgsPrefetch({ToolName.CALCULATOR: {"expression": "0.15*240"}}),
@@ -304,6 +310,7 @@ async def test_replay_runs_local_tools_but_skips_web_search(tmp_path: Path) -> N
     rt, _, _ = await runtime(
         tmp_path,
         passes={"medium": True},
+        odds=T2_ODDS,  # D-026: tools no longer pick T2; the router does
         mode=RunMode.REPLAY,
         tools={ToolName.CALCULATOR: 0.9, ToolName.WEB_SEARCH: 0.8},
         catalogue={ToolName.CALCULATOR: calc, ToolName.WEB_SEARCH: web},
@@ -324,6 +331,7 @@ async def test_default_prefetch_gives_search_tools_the_raw_query(tmp_path: Path)
     rt, _, _ = await runtime(
         tmp_path,
         passes={"medium": True},
+        odds=T2_ODDS,  # D-026: tools no longer pick T2; the router does
         tools={ToolName.CALCULATOR: 0.9, ToolName.DOC_SEARCH: 0.9},
         catalogue={ToolName.CALCULATOR: calc, ToolName.DOC_SEARCH: docs},
     )

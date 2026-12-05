@@ -189,7 +189,12 @@ class RouterKnob(_Strict):
 class PlannerThresholds(_Strict):
     risk_to_t3: list[Risk]
     tool_probability_threshold: float
+    # False (D-026): a predicted tool is prefetched but the router picks the tier.
+    # True: the pre-D-026 rule 3, a predicted tool forces T2 + tools.
+    tools_force_t2: bool
     router_knob_source: RouterKnobSource
+    # Set in YAML to override the knob from router_knob_source (D-026: re-tuned on live grades).
+    router_knob_override: RouterKnob | None = None
     # Resolved at boot from runs/<run_id>/report.json (settings.py); not set in YAML.
     router_knob: RouterKnob | None = None
 

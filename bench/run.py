@@ -286,6 +286,8 @@ async def amain(args: argparse.Namespace) -> None:
     mode = Mode(args.mode)
     policies = ALL_POLICIES if args.systems == "all" else args.systems.split(",")
     items = load_items(cfg, models)
+    if args.offset:
+        items = items[args.offset :]  # held-out slice of the same seeded sample (D-026)
     if args.limit:
         items = items[: args.limit]
     print(f"mode {mode.value}: {len(items)} prompts, policies {policies}")
@@ -349,6 +351,7 @@ def main() -> None:
                     help="checkout holding training/cache (read-only)")  # fmt: skip
     ap.add_argument("--pipeline", default=None, help="override pipeline.factory (module:function)")
     ap.add_argument("--limit", type=int, default=None, help="first N sampled prompts (pilot)")
+    ap.add_argument("--offset", type=int, default=0, help="skip the first N sampled prompts")
     ap.add_argument("--name", default=None, help="run name (default: bench.run_name)")
     ap.add_argument("--dry-run", action="store_true", help="live: print the cost estimate, exit")
     ap.add_argument("--no-charts", action="store_true")
