@@ -4,6 +4,9 @@
 
 Challenge **SNH-AI-02** · SpectoV National Hackathon, AI track
 
+**Live demo: <https://neuroroute-428225871058.asia-south1.run.app>**. Replay and simulated mode are free and open to anyone. Live mode
+makes real model calls and needs a passcode. See [Try it](#try-it).
+
 ---
 
 ## The problem
@@ -22,6 +25,41 @@ Input → Signals → Complexity Estimator → Planner → Executor → Confiden
 
 Estimate how hard and how risky the input is. Build a small graph of models and tools sized
 to that estimate. Run it. Check the system's own confidence. Then stop, or escalate.
+
+## Try it
+
+### In the browser
+
+Open the [live demo](https://neuroroute-428225871058.asia-south1.run.app). The page shows the request pipeline as a graph, with a query
+bar pinned at the bottom.
+
+1. **Click an example chip** above the query bar, or type one of the 300 benchmark prompts.
+   Replay mode is free: it answers from model outputs stored in the SPROUT dataset. The card
+   shows the answer and a numbered "What happened" list (risk, router odds, tier decision,
+   check), and the graph highlights the path the request took.
+2. **Switch to Live** and enter the passcode to send any question through real models on
+   OpenRouter. About a cent per query, limited to 10 per minute and 100 per day.
+3. **Simulated / Live / Auto** (top bar) chooses what the graph shows: generated traffic, or
+   the real requests sent to this server.
+4. **Training tab**: the router's training runs and their metrics.
+
+Replay only knows the benchmark prompts and greetings; anything else asks you to switch to
+live. After a quiet period the first visit takes a few seconds while the server starts.
+
+### Locally
+
+```bash
+make install                 # editable install + dev tools
+# for live mode, put OPENROUTER_API_KEY=<your key> in a .env file at the repo root
+make serve                   # API on :8000 (also serves the UI's data streams)
+make ui                      # UI on http://localhost:5199
+python -m neuroroute ask "what's 18% GST on 4380?" --mode live   # CLI
+```
+
+The trained router (`artifacts/heads/`) and the SPROUT cache (`training/cache/`) are not in
+git, so a fresh clone needs them copied in or rebuilt with `training/`. With them in place,
+`make docker && make docker-run` builds and runs the same container as the demo on
+http://localhost:7860 ([docs/15](docs/15-deployment.md)).
 
 ## How a query is routed
 
@@ -44,19 +82,20 @@ flowchart TD
 
     EST --> PLAN{"Planner<br/>checked in this order"}
     PLAN -->|"1 · high risk"| T3
-    PLAN -->|"2 · needs a tool"| T2T
-    PLAN -->|"3 · P(T1 good) high"| T1
-    PLAN -->|"4 · P(T2 good) high"| T2
-    PLAN -->|"5 · otherwise or unsure<br/>(unsure routes up)"| T3
+    PLAN -->|"2 · P(T1 good) ≥ 0.99"| T1
+    PLAN -->|"3 · P(T2 good) ≥ 0.95"| T2
+    PLAN -->|"4 · otherwise or unsure<br/>(unsure routes up)"| T3
+
+    EST -->|"tool predicted"| TOOLS["Tools, run in parallel<br/>before the model:<br/>calculator · clock<br/>doc_search · web_search"]
+    TOOLS -.->|"output goes into the<br/>chosen tier's prompt"| PLAN
 
     VIS{"Vision tier<br/>(risk + question type)"}
     VIS -->|default| V2["T2 vision<br/>GPT-4o-mini"]
     VIS -->|"high risk, charts,<br/>counting, spatial"| V3["T3 vision<br/>GPT-4o"]
 
     T1["T1 Direct<br/>Llama 3.1 8B<br/>≤ 120 ms"] --> CHK
-    T2["T2 Medium<br/>GPT-4o-mini<br/>≤ 600 ms"] --> CHK
-    T2T["T2 + tools<br/>calculator · clock<br/>doc_search · web_search"] --> CHK
-    T3["T3 Deliberate<br/>GPT-4o<br/>≤ 2.5 s"] --> CHK
+    T2["T2 Medium<br/>GPT-4o-mini + tool calls<br/>≤ 600 ms"] --> CHK
+    T3["T3 Deliberate<br/>GPT-4o + tool calls<br/>≤ 2.5 s"] --> CHK
     V2 --> CHK
     V3 --> CHK
 
@@ -67,6 +106,10 @@ flowchart TD
     ESC --> CHK2["re-run at the next tier"] --> CHK
     CHK -->|"FAIL at T3"| ABS(["Abstain: best earlier answer,<br/>flagged low confidence"])
 ```
+
+A predicted tool does not choose the tier. Its output is fetched in advance and the router
+still picks the tier ([D-026](docs/10-decisions.md)). Before D-026 a predicted tool sent the
+request straight to T2; in the live run that bypassed the router on 64 % of requests.
 
 Each answer is checked by a model from a **different family** from the one that wrote it,
 because a model tends to approve its own family's mistakes:
@@ -86,7 +129,7 @@ because a model tends to approve its own family's mistakes:
 | R2 | `T1 → T2` | T1's answer failed the check | an under-estimated maths question |
 | R3 | `T1 → T2 → T3` | still failing at T2 | a tricky reasoning question |
 | R4 | `T2` | moderate difficulty | "explain TCP vs UDP" |
-| R5 | `T2 + tools` | needs a calculator, the clock, our docs or the web | "what's 18% GST on ₹4,380?" |
+| R5 | `T1`/`T2`/`T3` + tools | needs a calculator, the clock, our docs or the web: the tool runs first, the router picks the tier | "what's 18% GST on ₹4,380?" |
 | R6 | `T2 → T3` | T2 or tool answer failed the check | — |
 | R7 | `T3` | hard, or high risk (risk is checked first) | "is ibuprofen safe with my BP meds?" |
 | R8 | `… → abstain` | T3's answer also failed the check | an unanswerable or ambiguous question |
@@ -180,6 +223,9 @@ heads, alongside outcome labels derived by replaying every tier offline.
   and training runs ([docs/14](docs/14-dag-ui.md)).
   - Its query box runs real queries, in free replay or paid live mode.
   - It has a Simulated / Live switch.
+- **Deployed** ([docs/15](docs/15-deployment.md), [D-029](docs/10-decisions.md)): one
+  container on Google Cloud Run (Mumbai) serves the API, the UI's data streams and the built
+  UI. Live mode needs a passcode and is rate limited; replay and simulated are open.
 - **Live benchmark run** (results below). Still pending: a live run of the vision path.
 
 ## Results so far
@@ -307,4 +353,4 @@ Start with **[context.md](context.md)** — one page, orients you completely.
 
 ## Stack
 
-Python 3.11+ · pydantic v2 · FastAPI · httpx · pytest · ruff · mypy
+Python 3.11+ · pydantic v2 · FastAPI · httpx · LightGBM · ONNX Runtime · OpenRouter · React 18 + React Flow + Vite · Docker · Google Cloud Run · pytest · ruff · mypy
