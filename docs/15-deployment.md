@@ -129,14 +129,16 @@ To change one later: `gcloud secrets versions add <name> --data-file=-`, then re
 
 ### 4. Deploy
 
+Normally CI does this (section 7). By hand:
+
 ```bash
-deploy/stage_space.sh
-gcloud run deploy neuroroute --source deploy/space \
-  --region asia-south1 --port 7860 \
-  --memory 2Gi --cpu 1 --min-instances 0 --max-instances 1 \
-  --timeout 3600 --cpu-boost --allow-unauthenticated \
-  --set-secrets OPENROUTER_API_KEY=openrouter-api-key:latest,NEUROROUTE_LIVE_PASSCODE=neuroroute-live-passcode:latest
+make deploy        # = deploy/stage_space.sh + deploy/deploy_cloudrun.sh
+make smoke         # free smoke test of the deployed URL
 ```
+
+`deploy/deploy_cloudrun.sh` runs `gcloud run deploy --source deploy/space` with the flags
+above. Every value comes from `deploy/cloudrun.env`, the one settings file for both manual
+deploys and CI.
 
 `--source` uploads `deploy/space/` (~176 MB), builds the Dockerfile with Cloud Build, stores
 the image in Artifact Registry (it offers to create the `cloud-run-source-deploy` repository
@@ -158,10 +160,50 @@ submission.
 - Close UI tabs you are not using; open tabs keep the instance billed.
 - Keep `docker run` locally as a backup.
 
+### 7. CI/CD (D-031)
+
+`.github/workflows/ci-cd.yml` deploys automatically:
+
+| Event | What runs |
+|---|---|
+| Pull request | lint (`ruff check`, `ruff format --check`), types (`mypy`), tests, UI build |
+| Push to `main` | the same checks; if all pass, deploy, then `deploy/smoke_test.sh` on the URL |
+| Push to `main` that changes only `.md` files | checks only, no deploy |
+| Manual (Actions → CI/CD → Run workflow) | checks, then deploy |
+
+**How the deploy job works.** GitHub logs in to Google Cloud without a stored key
+(Workload Identity Federation). Google trusts tokens only from pushes to `main` of
+`IT1801/neuroroute` and lets them act as `github-deployer@neuroroute-demo`, which has only:
+`roles/run.sourceDeveloper` and `roles/serviceusage.serviceUsageConsumer` on the project,
+`roles/iam.serviceAccountUser` on the runtime service account, and read access to the
+build-inputs bucket. The job then runs:
+
+1. `deploy/fetch_build_inputs.sh`: downloads the files git does not hold from
+   `gs://neuroroute-demo-build-inputs` (router, replay extract, run reports; ~174 MB).
+2. `deploy/stage_space.sh --from-inputs DIR`: stages from those files instead of the local
+   SPROUT cache.
+3. `deploy/deploy_cloudrun.sh`: Cloud Build + Cloud Run, as in section 4.
+4. `deploy/smoke_test.sh URL`: health, UI page, a replay greeting (T0), a replay benchmark
+   prompt, and live refused without the passcode. No paid calls. A failure marks the run red;
+   the new revision is already serving by then, so fix forward or roll back (below).
+
+**When you change the router, the replay sample or the training runs**, CI cannot rebuild
+them. Upload them first, then push:
+
+```bash
+make upload-inputs   # stages locally, rsyncs the 3 folders to the bucket
+```
+
+**Rollback.** Cloud Run keeps old revisions:
+
+```bash
+gcloud run revisions list --service neuroroute --region asia-south1
+gcloud run services update-traffic neuroroute --region asia-south1 --to-revisions <revision>=100
+```
+
 ### Updating
 
-Re-run `deploy/stage_space.sh` and the same `gcloud run deploy` line. Every deploy uploads
-the staged folder again and builds a new revision.
+Push to `main`. For a manual deploy, `make deploy`.
 
 ## Development is unchanged
 

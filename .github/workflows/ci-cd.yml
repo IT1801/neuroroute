@@ -1,0 +1,119 @@
+# CI/CD (D-031, docs/15-deployment.md).
+#   pull request    -> checks only
+#   push to main    -> checks, then deploy to Cloud Run + smoke test
+#                      (skipped when only Markdown files changed)
+#   manual run      -> checks, then deploy (Actions tab -> CI/CD -> Run workflow)
+# Settings (project, region, bucket, identity) come from deploy/cloudrun.env.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    name: Lint, types, tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - name: Install
+        run: python -m pip install -e ".[dev,bench]"
+      - name: Lint
+        run: make lint
+      - name: Types
+        run: make types
+      - name: Tests
+        run: make test
+
+  ui:
+    name: UI build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  changes:
+    name: Decide whether to deploy
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.diff.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Manual runs, first pushes and unknown ranges always deploy.
+          if [ "${{ github.event_name }}" != "push" ] || [ -z "$BEFORE" ] \
+             || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA")
+          echo "changed files:"; echo "$changed"
+          if echo "$changed" | grep -qvE '\.md$'; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "only Markdown changed: skipping deploy"
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    name: Deploy to Cloud Run
+    needs: [check, ui, changes]
+    if: github.ref == 'refs/heads/main' && needs.changes.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write   # keyless login to Google Cloud (Workload Identity Federation)
+    concurrency:
+      group: deploy-cloudrun
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load settings
+        run: grep -E '^[A-Z_]+=' deploy/cloudrun.env >> "$GITHUB_ENV"
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_SA }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Fetch build inputs (router, replay extract, run reports)
+        run: deploy/fetch_build_inputs.sh "$RUNNER_TEMP/build-inputs"
+      - name: Stage
+        run: deploy/stage_space.sh --from-inputs "$RUNNER_TEMP/build-inputs"
+      - name: Build and deploy
+        id: deploy
+        run: |
+          url=$(deploy/deploy_cloudrun.sh | tail -1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "### Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
+      - name: Smoke test
+        run: deploy/smoke_test.sh "${{ steps.deploy.outputs.url }}"

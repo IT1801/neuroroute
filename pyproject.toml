@@ -85,6 +85,11 @@ line-length = 100
 target-version = "py311"
 src = ["src", "tests", "bench", "training"]
 
+[tool.ruff.format]
+# Python snippets in the design docs are hand-aligned for reading; .py files are still
+# format-checked (D-031).
+exclude = ["docs/**/*.md"]
+
 [tool.ruff.lint]
 select = [
     "E", "F", "W",      # pycodestyle, pyflakes

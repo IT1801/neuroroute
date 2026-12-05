@@ -828,6 +828,30 @@ request. V2 was trained on SPROUT outcome labels only, not on Jev soft labels.
 **Consequence.** Q-002 is resolved. D-002 (how Jev would be used) stays as the record of the
 design that was tested.
 
+## D-031 — CI/CD: GitHub Actions deploys main to Cloud Run
+
+**Status:** accepted 2026-12-06 (user decisions). Guide: [15](15-deployment.md#7-cicd-d-031).
+
+**Decision.**
+- **Workflow** `.github/workflows/ci-cd.yml`. Pull requests run checks only. A push to `main`
+  runs the checks and, if all pass, deploys and smoke-tests. Pushes that change only `.md`
+  files skip the deploy.
+- **Checks:** `make lint`, `make types`, `make test` (with the `dev` and `bench` extras) and
+  the UI build. `ruff format` now skips `docs/**/*.md`: the Python snippets in the design
+  docs are hand-aligned, and ruff reformatting them failed 7 files.
+- **Build inputs** git does not hold (router, replay extract, run reports) live in the
+  private bucket `gs://neuroroute-demo-build-inputs`. `make upload-inputs` refreshes it;
+  CI downloads it and stages with `stage_space.sh --from-inputs`. Sliced downloads are off,
+  because they hung on the 134 MB encoder.
+- **Auth:** Workload Identity Federation, no stored key. The provider accepts only
+  `repository == IT1801/neuroroute` and `ref == refs/heads/main`. The deployer service
+  account has the four narrow grants listed in docs/15.
+- **Smoke test after deploy** (`deploy/smoke_test.sh`): free requests only.
+- **One settings file:** `deploy/cloudrun.env` feeds the scripts, the Makefile and CI.
+
+**Known gap.** `docs/` is in the image (the `doc_search` tool reads it), so a docs-only push
+leaves the deployed `doc_search` corpus stale until the next code push or a manual run.
+
 ---
 
 # Open questions

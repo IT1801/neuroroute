@@ -5,12 +5,20 @@
 #
 # The staged folder = tracked repo files + the large local files git does not hold:
 #   the trained router artifact, the replay extract, and the training run reports.
+#
+#   deploy/stage_space.sh                     build those from local files (router, SPROUT, runs/)
+#   deploy/stage_space.sh --from-inputs DIR   copy them from DIR instead, laid out as in the
+#                                             build-inputs bucket (CI; deploy/upload_build_inputs.sh)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ROUTER_RUN="sprout-lgbm-v6-knn-20261203T211201Z"   # = config/base/runtime.yaml router_dir
-SAMPLE="${SAMPLE:-$(ls -d runs/bench-sprout300-*/sample.jsonl | tail -1)}"
 OUT=deploy/space
+INPUTS=""
+if [ "${1:-}" = "--from-inputs" ]; then
+  INPUTS="${2:?usage: stage_space.sh --from-inputs DIR}"
+  INPUTS="$(cd "$INPUTS" && pwd)"
+fi
 PY="${PYTHON:-python}"
 
 rm -rf "$OUT"
@@ -22,16 +30,30 @@ git ls-files -z --cached --others --exclude-standard | grep -zv '^deploy/space/'
 
 # 2. Trained router + ONNX encoder.
 mkdir -p "$OUT/artifacts/heads/neutral"
-rsync -a "artifacts/heads/neutral/$ROUTER_RUN" "$OUT/artifacts/heads/neutral/"
+rsync -a "${INPUTS:-.}/artifacts/heads/neutral/$ROUTER_RUN" "$OUT/artifacts/heads/neutral/"
 
-# 3. Replay extract + example prompts.
-"$PY" training/export_replay_subset.py --sample "$SAMPLE" --out "$OUT/deploy/replay"
+if [ -n "$INPUTS" ]; then
+  # 3-4 from the downloaded build inputs.
+  mkdir -p "$OUT/deploy"
+  rsync -a "$INPUTS/deploy/replay" "$INPUTS/deploy/runs" "$OUT/deploy/"
+else
+  # 3. Replay extract + example prompts.
+  SAMPLE="${SAMPLE:-$(ls -d runs/bench-sprout300-*/sample.jsonl | tail -1)}"
+  "$PY" training/export_replay_subset.py --sample "$SAMPLE" --out "$OUT/deploy/replay"
 
-# 4. Training run reports (Training tab and the measured estimator latency).
-for d in runs/*/; do
-  name=$(basename "$d")
-  case "$name" in bench-*|live|cache) continue ;; esac
-  [ -f "$d/report.json" ] && mkdir -p "$OUT/deploy/runs/$name" && cp "$d/report.json" "$OUT/deploy/runs/$name/"
+  # 4. Training run reports (Training tab and the measured estimator latency).
+  for d in runs/*/; do
+    name=$(basename "$d")
+    case "$name" in bench-*|live|cache) continue ;; esac
+    if [ -f "$d/report.json" ]; then
+      mkdir -p "$OUT/deploy/runs/$name" && cp "$d/report.json" "$OUT/deploy/runs/$name/"
+    fi
+  done
+fi
+
+for f in "artifacts/heads/neutral/$ROUTER_RUN" deploy/replay/sprout_demo.parquet \
+         deploy/replay/examples.json deploy/runs; do
+  [ -e "$OUT/$f" ] || { echo "missing in staged folder: $f" >&2; exit 1; }
 done
 
 # 5. Upload filter for `gcloud run deploy --source`. Without this file gcloud falls back to

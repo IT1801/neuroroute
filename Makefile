@@ -1,7 +1,7 @@
 # NeuroRoute — the commands anyone needs.
 # Windows: run these under Git Bash, or copy the command bodies.
 
-.PHONY: help install fmt lint types test test-all bench probe serve ui clean check stage-space docker docker-run
+.PHONY: help install fmt lint types test test-all bench probe serve ui clean check stage-space docker docker-run deploy smoke upload-inputs
 
 help:
 	@echo "install    editable install with dev extras"
@@ -67,3 +67,14 @@ docker: stage-space
 
 docker-run:
 	docker run --rm -p 7860:7860 -e OPENROUTER_API_KEY -e NEUROROUTE_LIVE_PASSCODE neuroroute
+
+# Manual Cloud Run deploy; CI does the same on every push to main (D-031).
+deploy: stage-space
+	deploy/deploy_cloudrun.sh
+
+smoke:
+	deploy/smoke_test.sh "$$(. deploy/cloudrun.env && gcloud run services describe $$SERVICE --project $$PROJECT --region $$REGION --format='value(status.url)')"
+
+# Re-upload router / replay extract / run reports to the bucket CI builds from.
+upload-inputs:
+	deploy/upload_build_inputs.sh
