@@ -2,10 +2,13 @@
 
 A live, animated view of NeuroRoute as a directed graph. Each node is a stage, model, tool
 or training script. Each edge is labelled with the latency and cost of moving from one node
-to the next. Run it with `make ui` and open http://localhost:5199.
+to the next. In development, run `make serve` (the API) and `make ui`, then open
+http://localhost:5199.
 
-The app is React + Vite in `ui/` and is not shipped (docs/11). A Vite plugin in
-`ui/server/` serves the data streams, so a single `npm run dev` runs everything.
+The app is React + Vite in `ui/`. The NeuroRoute API serves its data streams
+(`src/neuroroute/api/ui_data.py`, D-028); `make ui` proxies `/api` and `/v1` to it. The
+simulator runs in the browser from the config the stream's `hello` sends. Deployed, the API
+also serves the built UI ([15](15-deployment.md)).
 
 ## Tab 1: Request pipeline
 

@@ -5,6 +5,7 @@ import { clock, travelMs } from "../shared/clock";
 import { FlashStore, MAX_PARTICLES, ParticleStore, type ParticleVariant } from "../shared/particles";
 import { newAgg, Ring, type Agg } from "../shared/stats";
 import type { PipelineHello, RequestStart, Risk, Span, Tier, TraceEnd } from "../shared/types";
+import { Simulator, type PipelineEvent } from "./simulator";
 import { EDGES, EDGE_IDS, fromForSpan, nodeForSpan, type ReqSeen } from "./topology";
 
 export const TIER_COLOR: Record<Tier, string> = {
@@ -84,6 +85,8 @@ class PipelineStore {
   selectedReq: string | null = null;
 
   private es: EventSource | null = null;
+  /** In-browser simulator, running while the stream's source is "simulated" (D-028). */
+  sim: Simulator | null = null;
   source: "auto" | "live" | "simulated" = "auto";
   private version = 0;
   private listeners = new Set<() => void>();
@@ -121,6 +124,7 @@ class PipelineStore {
     // Idempotent: switching tabs remounts the view but keeps the stream.
     if (this.es && this.source === source && this.es.readyState !== EventSource.CLOSED) return;
     this.es?.close();
+    this.stopSim();
     this.source = source;
     const q = source === "auto" ? "" : `?source=${source}`;
     const es = new EventSource(`/api/stream/pipeline${q}`);
@@ -129,6 +133,8 @@ class PipelineStore {
       const h: PipelineHello = JSON.parse((ev as MessageEvent).data);
       if (this.hello && this.hello.source !== h.source) this.reset();
       this.hello = h;
+      if (h.source === "simulated") this.startSim(h);
+      else this.stopSim();
       this.connected = true;
       this.error = null;
       this.notify(true);
@@ -141,6 +147,22 @@ class PipelineStore {
       this.error = "stream disconnected — retrying";
       this.notify(true);
     };
+  }
+
+  private startSim(h: PipelineHello) {
+    if (this.sim) return;
+    const emit = (e: PipelineEvent) => {
+      if (e.type === "request") this.onRequest(e.data);
+      else if (e.type === "span") this.onSpan(e.data);
+      else this.onTrace(e.data);
+    };
+    this.sim = new Simulator({ simulator: h.simulator, models: h.models }, emit);
+    this.sim.start();
+  }
+
+  private stopSim() {
+    this.sim?.stop();
+    this.sim = null;
   }
 
   reset() {

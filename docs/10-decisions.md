@@ -752,6 +752,28 @@ Candidate fixes, none of them tested:
   accent border and glow. The answer card and History open just above it, like a chat; the
   card can be closed.
 
+## D-028 — Deployment: one container on a Hugging Face Space
+
+**Status:** accepted 2026-12-06 (user decisions). Guide: [15](15-deployment.md).
+
+**Decision.**
+- **Host:** a Hugging Face Space (Docker, free CPU tier) with a public URL. One container
+  runs everything on port 7860.
+- **One server.** The UI's data streams moved from the Vite dev plugin into the FastAPI app
+  (`api/ui_data.py`), which also serves the built UI. The simulator runs **in the browser**:
+  the stream's `hello` carries its config. `make ui` now proxies `/api` and `/v1` to the API,
+  so development and production share one code path.
+- **Live access:** live queries need a passcode when `NEUROROUTE_LIVE_PASSCODE` is set.
+  Replay and simulated stay open. Live is rate limited to 10 per minute and 100 per day across
+  all visitors (`config/base/api.yaml`). The OpenRouter key's credit limit is the hard stop.
+- **Replay data:** a 1 MB extract with the 300 benchmark prompts and the 4 model columns the
+  runtime reads (`training/export_replay_subset.py`). It replaces the 589 MB SPROUT files in
+  the image. The query box shows example prompts from it plus a greeting.
+- **Router artifact (171 MB):** uploaded with the Space files (`hf upload` stores it as
+  LFS/Xet), not added to the GitHub repo.
+- **Packaging:** `faster-whisper` is declared as the `media` extra (it was used but
+  undeclared). The image installs `tesseract-ocr` and `ffmpeg` and bakes in Whisper `base`.
+
 ---
 
 # Open questions

@@ -1,7 +1,7 @@
 # NeuroRoute — the commands anyone needs.
 # Windows: run these under Git Bash, or copy the command bodies.
 
-.PHONY: help install fmt lint types test test-all bench probe serve ui clean check
+.PHONY: help install fmt lint types test test-all bench probe serve ui clean check stage-space docker docker-run
 
 help:
 	@echo "install    editable install with dev extras"
@@ -57,3 +57,13 @@ ui:
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage
 	find . -type d -name __pycache__ -prune -exec rm -rf {} +
+
+# docs/15-deployment.md (D-028)
+stage-space:
+	deploy/stage_space.sh
+
+docker: stage-space
+	docker build -t neuroroute deploy/space
+
+docker-run:
+	docker run --rm -p 7860:7860 -e OPENROUTER_API_KEY -e NEUROROUTE_LIVE_PASSCODE neuroroute

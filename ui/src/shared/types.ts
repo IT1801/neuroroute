@@ -96,6 +96,11 @@ export interface PipelineHello {
   tools: string[];
   scenarios: { id: string; label: string }[];
   query: { default_mode: "replay" | "live"; history_max: number };
+  live_requires_passcode: boolean;
+  /** Replay prompts shown as clickable chips (D-028). */
+  examples: string[];
+  /** dag_ui.yaml `simulator`; the browser runs the simulator from it (D-028). */
+  simulator: import("./simConfig").SimConfig;
   arrivals_per_second: number;
   max_arrivals_per_second: number;
 }

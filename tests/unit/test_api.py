@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import neuroroute.api.app as api
+from neuroroute.api.explain import Step
 from neuroroute.core.contracts.enums import RunMode, Status
 from neuroroute.core.contracts.trace import Response
 from neuroroute.core.errors import ReplayMiss
@@ -62,7 +63,7 @@ def built(monkeypatch: pytest.MonkeyPatch) -> list[FakeRuntime]:
 
     monkeypatch.setattr(api, "build_runtime", fake_build)
     # The fake trace is not a real Trace; the explanation is covered by the replay check.
-    monkeypatch.setattr(api, "explain", lambda trace: [api.Step(label="Result", text="ok")])
+    monkeypatch.setattr(api, "explain", lambda trace: [Step(label="Result", text="ok")])
     return made
 
 

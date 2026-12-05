@@ -18,7 +18,7 @@ function Controls() {
 
   const postRate = (v: number) => {
     setRate(v);
-    void fetch(`/api/sim/rate?value=${v}`, { method: "POST" });
+    pipeline.sim?.setRate(v);
   };
 
   // Pause, speed, arrivals and the estimator note only matter for the simulation; they are
@@ -58,7 +58,7 @@ function Controls() {
               <button
                 key={sc.id}
                 className="btn btn-ghost"
-                onClick={() => void fetch(`/api/sim/inject?scenario=${sc.id}`, { method: "POST" })}
+                onClick={() => pipeline.sim?.runRequest(sc.id)}
               >
                 {sc.label}
               </button>

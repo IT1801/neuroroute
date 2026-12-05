@@ -21,6 +21,7 @@ Read in this order. Each doc is self-contained but assumes the ones before it.
 | 12 | [Dataset Plan](12-dataset-plan.md) | V1 training data: one dataset, where rows and labels come from |
 | 13 | [Model Architecture](13-model-architecture.md) | V1 training: the architecture ladder, head types, calibration, what we report |
 | 14 | [DAG UI](14-dag-ui.md) | Live animated DAG of the request pipeline and training runs; span format, config, weights |
+| 15 | [Deployment](15-deployment.md) | One container (API + streams + built UI) on a Hugging Face Space; staging, secrets, live passcode and rate limit |
 
 ## Related
 

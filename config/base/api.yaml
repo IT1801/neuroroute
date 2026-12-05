@@ -1,0 +1,14 @@
+# NeuroRoute HTTP API (src/neuroroute/api/app.py, `make serve`). Decisions D-027, D-028.
+
+# Live (paid) queries need a passcode when this env var is set (user decision 2026-12-06).
+# Unset = no passcode (local development). Replay and simulated stay open.
+live_passcode_env: NEUROROUTE_LIVE_PASSCODE
+
+# Rate limit on LIVE queries across all visitors (user decision 2026-12-06).
+# The OpenRouter key's own credit limit is the hard stop behind this.
+live_rate_limit:
+  per_minute: 10
+  per_day: 100
+
+# Built UI (npm run build in ui/) served at "/", when the directory exists. Repo-relative.
+ui_dist_dir: ui/dist

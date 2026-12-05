@@ -47,6 +47,9 @@ export function QueryBar() {
   const [shown, setShown] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
   const activeMode: Mode = mode ?? cfg?.default_mode ?? "replay";
+  // Live needs a passcode on the deployed app (D-028); kept for this browser tab only.
+  const [passcode, setPasscode] = useState(() => sessionStorage.getItem("nr.livePass") ?? "");
+  const needPass = activeMode === "live" && !!s.hello?.live_requires_passcode;
   const entry = history.find((e) => e.id === shown);
 
   // Showing an entry also focuses its request in the graph (path highlight, D-027).
@@ -62,11 +65,15 @@ export function QueryBar() {
     pipeline.connect("live"); // watch this query's spans arrive
     const e: Entry = { id: nextId++, query: q, mode: activeMode };
     try {
+      const headers: Record<string, string> = { "content-type": "application/json" };
+      if (activeMode === "live" && passcode) headers["x-live-passcode"] = passcode;
       const r = await fetch("/v1/ask", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers,
         body: JSON.stringify({ text: q, mode: activeMode }),
       });
+      if (r.status === 403) sessionStorage.removeItem("nr.livePass");
+      else if (r.ok && activeMode === "live" && passcode) sessionStorage.setItem("nr.livePass", passcode);
       if (r.ok) e.result = (await r.json()) as AskResult;
       else {
         const body = await r.json().catch(() => null);
@@ -102,6 +109,17 @@ export function QueryBar() {
 
         {entry && <ResultCard entry={entry} onClose={() => setShown(null)} />}
 
+        {activeMode === "replay" && !entry && (s.hello?.examples.length ?? 0) > 0 && (
+          <div className="qb-examples">
+            <span className="qb-ex-label">Try (free):</span>
+            {s.hello!.examples.map((ex) => (
+              <button key={ex} className="qb-chip" title={ex} onClick={() => setText(ex)}>
+                {ex.length > 60 ? `${ex.slice(0, 57)}…` : ex}
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="qb-bar">
           <span className="qb-label">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
@@ -126,7 +144,18 @@ export function QueryBar() {
               </button>
             ))}
           </div>
-          <button className="qb-run" onClick={run} disabled={busy || !text.trim()}>
+          {needPass && (
+            <input
+              className="qb-pass"
+              type="password"
+              value={passcode}
+              placeholder="Live passcode"
+              onChange={(ev) => setPasscode(ev.target.value)}
+              onKeyDown={(ev) => ev.key === "Enter" && run()}
+              aria-label="Live passcode"
+            />
+          )}
+          <button className="qb-run" onClick={run} disabled={busy || !text.trim() || (needPass && !passcode)}>
             {busy ? "Running…" : "Run"}
           </button>
           <button className="qb-hist-btn" onClick={() => setShowHistory((v) => !v)} disabled={!history.length} aria-expanded={showHistory}>

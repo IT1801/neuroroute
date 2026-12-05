@@ -1631,3 +1631,39 @@ code,
   padding: 9px 20px;
   font-size: 14px;
 }
+.qb-pass {
+  width: 140px;
+  padding: 9px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: inherit;
+  font: inherit;
+}
+.qb-examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+}
+.qb-ex-label {
+  color: var(--ink-3);
+}
+.qb-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qb-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
