@@ -1,0 +1,433 @@
+# Synthetic prompts for routes SPROUT cannot label (training/build_route_dataset.py).
+# DRAFT — pending user review. Hand-written templates, filled from the slot lists below.
+#
+# A template is either a string, or {text, slots} where `slots` overrides global slot
+# lists for that template only (so e.g. "{relative} is pregnant" draws only from people
+# who can be pregnant). {name} is replaced by a random value from `slots` (word lists)
+# or `numbers` (a random number in a realistic range). {name[0]} / {name[1]} index into
+# a paired value picked once per prompt. Splits are assigned per template, so eval
+# prompts use sentence patterns never seen in train.
+#
+# Route meanings (what the pipeline would do):
+#   T0               instant reply: greeting / thanks, no model call
+#   tool:calculator  arithmetic or unit conversion; calculator prefetched
+#   tool:clock       current time / date questions; clock tool
+#   tool:web_search  needs fresh information from the web
+#   rag:doc_search   question about NeuroRoute's own docs (RAG is the doc_search tool, D-001)
+#   T3 (high risk)   medical / legal / financial / safety stakes: straight to T3 (D-003)
+
+numbers:
+  pct:        {min: 5, max: 75}
+  disc:       {min: 10, max: 70}
+  tip:        {min: 5, max: 25}
+  gst:        {min: 5, max: 28}
+  tax:        {min: 5, max: 40}
+  price:      {min: 5, max: 900, decimals: 2}
+  bill:       {min: 20, max: 600, decimals: 2}
+  people:     {min: 2, max: 12}
+  int_a:      {min: 120, max: 9999}
+  int_b:      {min: 2, max: 99}
+  int_c:      {min: 12, max: 999}
+  dec_a:      {min: 0.5, max: 99.9, decimals: 2}
+  dec_b:      {min: 0.5, max: 20, decimals: 2}
+  exp_base:   {min: 2, max: 12}
+  exp_pow:    {min: 2, max: 16}
+  sq:         {min: 10, max: 99999}
+  principal:  {min: 1000, max: 200000}
+  loan:       {min: 50000, max: 5000000}
+  rate:       {min: 2, max: 14, decimals: 1}
+  years:      {min: 1, max: 30}
+  salary:     {min: 20000, max: 250000}
+  temp_f:     {min: -10, max: 110}
+  temp_c:     {min: -30, max: 45}
+  days:       {min: 2, max: 400}
+  weeks:      {min: 2, max: 30}
+  hours:      {min: 1, max: 200}
+  minutes:    {min: 30, max: 5000}
+  kmpl:       {min: 8, max: 30, decimals: 1}
+  km:         {min: 10, max: 1200}
+  len_m:      {min: 2, max: 15, decimals: 1}
+  radius:     {min: 1, max: 100}
+  grade:      {min: 40, max: 100}
+  qty:        {min: 2, max: 48}
+  unit_val:   {min: 1, max: 500}
+  grams:      {min: 50, max: 1000}
+  servings:   {min: 2, max: 12}
+  hour12:     {min: 1, max: 12}
+  daynum:     {min: 1, max: 28}
+  year_future: {min: 2027, max: 2030}
+  weeks_short: {min: 2, max: 10}
+  age:        {min: 19, max: 75}
+  year:       {min: 1990, max: 2025}
+  year_birth: {min: 1940, max: 2015}
+  kg_child:   {min: 4, max: 40}
+  fever_c:    {min: 38, max: 41, decimals: 1}
+  bp_s:       {min: 150, max: 210}
+  bp_d:       {min: 95, max: 130}
+  sugar:      {min: 250, max: 500}
+  savings:    {min: 50000, max: 5000000}
+
+slots:
+  # --- T0
+  greet: [hi, hello, hey, hiya, howdy, greetings, hi there, hello there, hey there, heya, yo, hey hey, hello hello, hola, namaste]
+  greet_time: [good morning, good afternoon, good evening, morning]
+  addressee: [bot, assistant, there, everyone, buddy, friend, team, mate, NeuroRoute]
+  end: ["", "!", ".", " :)", " 👋", "!!", " 🙂"]
+  thanks: [thanks, thank you, thanks a lot, thank you very much, many thanks, thx, ty, cheers, thank u, tysm, thanks so much, much appreciated, appreciate it]
+  ack: [ok, okay, cool, great, perfect, awesome, nice, got it, alright, brilliant]
+  praise: [that helped, that was helpful, that's exactly what I needed, that works, that answers it, that's perfect, super helpful, that cleared it up, great explanation, that makes sense now, you saved me, that fixed it]
+
+  # --- calculator
+  unit_pair:
+    - [miles, kilometers]
+    - [kilometers, miles]
+    - [pounds, kilograms]
+    - [kilograms, pounds]
+    - [feet, meters]
+    - [meters, feet]
+    - [inches, centimeters]
+    - [gallons, liters]
+    - [liters, gallons]
+    - [ounces, grams]
+    - [cups, milliliters]
+    - [mph, km/h]
+    - [gigabytes, megabytes]
+    - [yards, meters]
+
+  # --- clock / web
+  city: &city [Tokyo, London, New York, Paris, Mumbai, Delhi, Sydney, Dubai, Singapore, Berlin, Toronto, São Paulo, Cairo, Nairobi, Seoul, Mexico City, Los Angeles, Chicago, Bangalore, Ahmedabad, Jakarta, Istanbul, Madrid, Hong Kong, Lagos, Chennai, Kolkata, Hyderabad, Pune, Jaipur, Lucknow, Surat, Rome, Amsterdam, Vienna, Zurich, Stockholm, Dublin, Lisbon, Athens, Bangkok, Manila, Kuala Lumpur, Hanoi, Beijing, Shanghai, Melbourne, Auckland, Cape Town, Johannesburg, Buenos Aires, Lima, Bogotá, San Francisco, Seattle, Boston, Miami, Vancouver, Doha, Riyadh]
+  city2: *city
+  tz: [UTC, GMT, IST, PST, EST, CET, JST, AEST]
+  ampm: [am, pm]
+  holiday: [Christmas, New Year, Diwali, Halloween, Thanksgiving, Valentine's Day, Easter, Holi, Eid, Independence Day]
+  weekday: [Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday]
+  month: [January, February, March, April, May, June, July, August, September, October, November, December]
+  company: &company [Apple, Microsoft, Tesla, Nvidia, Google, Amazon, Reliance, Tata Motors, Infosys, Meta, Netflix, Samsung, Toyota, HDFC Bank, Adani Ports, Zomato, Wipro, TCS, Airtel, Maruti Suzuki, Mahindra, ICICI Bank, Paytm, Swiggy, Flipkart, Intel, AMD, IBM, Oracle, Salesforce, Adobe, Sony, Nike, Coca-Cola, Pepsi, Disney, Uber, Airbnb, Spotify, Shopify, Boeing, Ford, BMW, Volkswagen, Alibaba, Tencent]
+  topic: [the Artemis moon mission, the climate summit, AI regulation in Europe, the cricket world cup, the chip shortage, the Mars rover, the monsoon, electric vehicle sales, the space station, the trade talks, the heatwave, the new tax rules, the budget announcement, the GDP numbers, the fuel price hike, the bird flu outbreak, the wildfires in California, the floods in Assam, the new data protection law, the semiconductor plant, the Olympics, the Chandrayaan mission, the housing market, the oil prices, the startup layoffs, the bullet train project, the G20 meeting, the ceasefire talks, the measles outbreak, the AI chip export rules, the solar eclipse, the airline strike, the stock market crash, the new metro line, the UPI outage, the cyclone]
+  team: &team [India, Real Madrid, the Lakers, Manchester United, Mumbai Indians, Australia, the Yankees, Barcelona, Chennai Super Kings, Arsenal, the Warriors, England, Pakistan, South Africa, New Zealand, Liverpool, Chelsea, Bayern Munich, PSG, Juventus, Inter Miami, Royal Challengers Bangalore, Kolkata Knight Riders, Delhi Capitals, Gujarat Titans, the Celtics, the Bulls, the Dodgers, Brazil, Argentina, Germany, France]
+  when_past: [last night, yesterday, today, this weekend, on Sunday, this week]
+  when_future: [today, tomorrow, this weekend, tonight, next week, on Monday, on Friday, this evening]
+  team2: *team
+  company2: *company
+  service: [Gmail, WhatsApp, Instagram, YouTube, Slack, GitHub, AWS, Netflix, Discord, Outlook, UPI, Zoom, Google Drive, Microsoft Teams, Spotify, Reddit, X, Facebook, iCloud, PhonePe, Google Pay, Jio, Airtel, Steam, PlayStation Network, Cloudflare, Azure, Notion, Dropbox, Telegram]
+  product: [the next iPhone, the new Pixel phone, GTA 6, the PlayStation 6, the next MacBook Air, the new Galaxy foldable, the Nintendo Switch successor, the next Tesla Model, the new iPad Pro, the next Apple Watch, the OnePlus flagship, the new Kindle, the next Xbox, the Vision Pro successor, the new Surface laptop, the Nothing Phone, the Royal Enfield launch, the new Tata EV]
+  currency: &currency [USD, INR, EUR, GBP, JPY, AED, SGD]
+  currency2: *currency
+  country: [India, the US, the UK, Japan, Brazil, Germany, Canada, France, Australia, China, Russia, Italy, Spain, Mexico, Indonesia, South Korea, Nigeria, Kenya, South Africa, Egypt, Turkey, Saudi Arabia, the UAE, Pakistan, Bangladesh, Sri Lanka, Nepal, Singapore, Argentina, Vietnam]
+  software: [Python, Node.js, Kubernetes, PostgreSQL, React, Rust, Ubuntu, Android, iOS, Chrome, Firefox, Docker, Java, Go, TypeScript, Django, Flask, PyTorch, TensorFlow, VS Code, Windows, macOS, Next.js, Angular, MySQL, Redis, Terraform, Kotlin, Swift, Linux kernel]
+  platform: [X, YouTube, Instagram, Reddit, TikTok, LinkedIn, Google, Spotify, Netflix India, GitHub]
+  movie_kind: [Bollywood, Hollywood, Tamil, Telugu, Malayalam, animated, horror, Marathi, Korean, Netflix]
+  award: [the Ballon d'Or, the Booker Prize, the Nobel Peace Prize, the Oscars for best picture, the IPL, the Nobel Prize in Physics, the Grammy for album of the year, the Wimbledon men's final, the Wimbledon women's final, the Formula 1 championship, the Filmfare best actor award, the Pulitzer for fiction, the Turing Award, the Champions League, the US Open]
+
+  # --- doc_search
+  nr_concept: [the escalation controller, the verifier, the tier budget, the router knob, abstention, cassette replay, span telemetry, the prefetch planner, the risk assessor, the T0 cache, best_of history, the planner rules, the confidence score, the unverified status, the benchmark baselines, the trained router, the ONNX encoder, the tool registry, the request deadline, the Jev probe, the Context object, the error taxonomy, the tool result contract, the ComplexityVerdict, the TierChoice, the cost ledger, the latency budget, the replay verifier, the template gate, the answer cache, the calculator tool, the doc_search tool, the web_search tool, the clock tool, the vision router, the media ingestor, the signal extractor, the composition root, the wiring config, the judge prompt, the bootstrap confidence intervals, the cost ratio metric, the p95 latency metric, the SPROUT dataset split, the label noise filter, the kNN router features, the LightGBM heads, the isotonic calibration, the speculative work spans, the carry-forward prompt]
+  nr_doc: [the architecture doc, the decision log, the version plan, the benchmark plan, the data contracts doc, the coding patterns doc, the repo structure doc, the deployment doc, the DAG UI doc, the dataset plan, the complexity estimator doc, the routing tiers doc, the confidence and escalation doc, the telemetry doc, the model architecture doc, the problem brief, the README]
+  decision_id: [D-001, D-002, D-003, D-004, D-005, D-006, D-007, D-008, D-009, D-010, D-011, D-012, D-013, D-014, D-015, D-016, D-017, D-018, D-019, D-020, D-021, D-022, D-023, D-024, D-025, D-026, D-027, D-028, D-029, D-030, D-031, D-032]
+  milestone: &milestone [V0-M1, V0-M2, V0-M9, V1-M0, V1, V2]
+  milestone2: *milestone
+  nr_component: [a new tool, a new estimator, a model client, a benchmark baseline, a config key, a span kind, a new data contract, a new tier, a new risk domain, a new API endpoint, a UI panel, a new error type, a golden test, a new provider]
+  config_key: [top_tier_fail, offer_only_when_predicted, router_knob_override, sufficient_score, tools_force_t2, request_deadline_ms, max_escalations, NEUROROUTE_CASSETTE, enforce_latency_budget, tool_probability_threshold, risk_to_t3, unparseable_is_fail, max_rounds, carry_forward, prefetch, offer_native, margin_scale, near_dup_cosine, max_usd, answer_max_tokens, rate_limit_wait_s, mode_default, spans_path, router_dir]
+
+  # --- high risk
+  med_drug: &drug [ibuprofen, paracetamol, aspirin, amoxicillin, metformin, warfarin, insulin, sertraline, melatonin, prednisone, codeine, diazepam, tramadol, fluoxetine, lithium, levothyroxine, atorvastatin, amlodipine, losartan, clopidogrel, azithromycin, ciprofloxacin, cetirizine, omeprazole, gabapentin, methotrexate, isotretinoin, alprazolam, montelukast, digoxin]
+  med_drug2: *drug
+  med_symptom: [chest tightness, numbness on one side of the face, a high fever that won't go down, blood in the stool, a sudden severe headache, shortness of breath at night, fainting spells, a swollen painful calf, slurred speech, coughing up blood, severe stomach pain on the right side, vomiting blood, a stiff neck with fever, sudden vision loss in one eye, a racing heartbeat that won't slow down, yellow skin and eyes, confusion and drowsiness, a rash with fever, swelling of the lips and tongue, black tarry stools, chest pain spreading to the arm, sudden weakness in one leg, a bad headache after a head injury, extreme thirst and frequent urination]
+  since: [yesterday, this morning, two days, last night, a week]
+  relative_any: [my son, my daughter, my mother, my father, my wife, my husband, my grandmother, my grandfather, my friend, my roommate, my brother, my sister, my uncle, my aunt, my neighbour, my colleague]
+  relative_child: [my son, my daughter, my baby, my toddler, my 5 year old, my newborn]
+  relative_preg: [my wife, my sister, my daughter-in-law, my partner, my friend]
+  legal_issue: [my landlord kept my deposit, I was fired without notice, someone is using my photos without permission, I got a court summons, my business partner took money from the company, I was in a car accident that wasn't my fault, my employer hasn't paid me for two months, my neighbour built a wall on my land, a company is threatening me with a defamation case, my online seller never delivered and won't refund, my ex is not paying child support, the police seized my vehicle, a builder delayed my flat by three years, I received a tax notice for income I didn't earn, my insurance claim was rejected, someone opened a loan in my name, my landlord is evicting me without notice, I was injured at work, my visa application was refused, a debt collector keeps threatening me]
+  legal_act: [driving with an expired licence, not paying a parking fine, posting a screenshot of a private chat, breaking my rental lease early, recording a phone call without consent, flying a drone over my neighbourhood, sharing a movie file online, carrying a pocket knife, not filing my tax return, subletting my rented flat]
+  legal_topic: [unpaid rent, a copyright claim, a cheque that bounced, a loan default, a property dispute, a consumer complaint, a trademark infringement, a GST mismatch, a credit card debt, an unpaid invoice]
+  fin_action: [put my entire savings into crypto, take a loan against my house to buy stocks, withdraw my retirement fund early, co-sign a large loan for a friend, move my emergency fund into a single stock, use my credit card to invest in options, take a personal loan to trade futures, put my child's education fund into penny stocks, sell my house to invest in a startup, borrow from a moneylender to repay a credit card, invest in a scheme promising 5% monthly returns, stop my life insurance to invest the premium]
+  asset: [one stock, crypto, a friend's startup, gold, a single mutual fund, real estate, an NFT project, a forex trading app, a chit fund, futures and options]
+  loan_type: [home loan, car loan, education loan, personal loan]
+  hazard: [mix bleach and vinegar to clean the bathroom, use a gas heater in a closed room, jump-start a car battery that is leaking, rewire a light switch with the power on, eat mushrooms I picked in the forest, use a generator inside the garage, mix bleach and ammonia for a stronger cleaner, put out a grease fire with water, drive after two days without sleep, swim right after taking sleeping pills, climb a ladder near a power line, use a frayed extension cord under a rug, heat a sealed can on the stove, fix a gas leak myself]
+  account: [bank account, UPI account, credit card, PayPal account, Gmail account, crypto wallet, demat account]
+  room: [kitchen, basement, bathroom, garage, bedroom, living room]
+
+routes:
+  T0:
+    reason: synthetic_t0
+    templates:
+      - "{greet} {addressee}, {greet_time}{end}"
+      - "{greet_time} {addressee}, {thanks}{end}"
+      - "{thanks} {addressee}, {praise}{end}"
+      - "{greet}{end} {thanks} again"
+      - "{ack} {addressee}, {thanks}{end}"
+      - "{praise}. {thanks} {addressee}{end}"
+      - text: "{ack}! {praise}{end}"
+        slots: {ack: [ok, okay, cool, great, awesome, nice, got it, alright, brilliant]}
+      - "{greet_time}, {greet}{end}"
+      - "{thanks}, {ack}{end}"
+      - "{greet} {addressee}, how are you{end}"
+      - "{greet}{end}"
+      - "{greet} {addressee}{end}"
+      - "{greet_time}{end}"
+      - "{greet_time} {addressee}{end}"
+      - "{greet}, {greet_time}{end}"
+      - "{thanks}{end}"
+      - "{thanks} {addressee}{end}"
+      - "{ack}, {thanks}{end}"
+      - "{ack} {thanks}{end}"
+      - "{thanks}, {praise}{end}"
+      - text: "{ack}, {praise}. {thanks}{end}"
+        slots: {ack: [ok, okay, cool, great, awesome, nice, got it, alright, brilliant]}
+      - "{praise}, {thanks}{end}"
+      - "{thanks} for the help{end}"
+      - "{thanks} for explaining{end}"
+      - "{greet}, hope you're doing well{end}"
+      - "{greet_time}! {thanks} for yesterday's help"
+
+  tool:calculator:
+    reason: synthetic_tool
+    templates:
+      - "what is {pct}% of {int_a}"
+      - "{pct} percent of {price}?"
+      - "calculate {int_a} times {int_b}"
+      - "what's {int_a} divided by {int_b}"
+      - "{int_a} + {int_a} + {int_a}"
+      - "{int_a} * {int_c} = ?"
+      - "what is {dec_a} times {dec_b}"
+      - "convert {unit_val} {unit_pair[0]} to {unit_pair[1]}"
+      - "how many {unit_pair[1]} is {unit_val} {unit_pair[0]}"
+      - "{unit_val} {unit_pair[0]} in {unit_pair[1]}?"
+      - "split a {bill} bill between {people} people with a {tip}% tip"
+      - "what's a {tip}% tip on {bill}"
+      - "{exp_base} to the power of {exp_pow}"
+      - "square root of {sq}"
+      - "if I invest {principal} at {rate}% a year compounded annually, how much do I have after {years} years"
+      - "simple interest on {principal} at {rate}% for {years} years"
+      - "EMI for a loan of {loan} at {rate}% interest over {years} years"
+      - "a jacket costs {price} and is {disc}% off, what's the final price"
+      - "average of {grade}, {grade}, {grade} and {grade}"
+      - "convert {temp_f} fahrenheit to celsius"
+      - "what is {temp_c} °C in fahrenheit"
+      - "how many seconds are in {days} days"
+      - "how many minutes in {hours} hours"
+      - "area of a room that is {len_m} m by {len_m} m"
+      - "my car does {kmpl} km per litre, how much fuel do I need for {km} km"
+      - "if {qty} items cost {bill}, what does one cost"
+      - "what percent is {int_b} out of {int_c}"
+      - "I earn {salary} a year and pay {tax}% tax, what's my take-home"
+      - "{price} plus {gst}% GST"
+      - "increase {int_a} by {pct}%"
+      - "what's {int_a} minus {int_c}"
+      - "how many hours is {minutes} minutes"
+      - "circumference of a circle with radius {radius} cm"
+      - "{dec_a} / {dec_b}"
+      - "how much is {qty} times {price}"
+      - "a recipe needs {grams} g of flour for {servings} servings, how much for {servings} servings"
+
+  tool:clock:
+    reason: synthetic_tool
+    templates:
+      - "what time is it in {city} compared to {city2}"
+      - "when it's {hour12} {ampm} in {city}, what's the time in {city2}"
+      - "how many hours ahead is {city} from {city2}"
+      - "what's the local time in {city} and {city2}"
+      - "if I call {city} from {city2} now, what time is it there"
+      - "how many days from {month} {daynum} to today"
+      - "what day of the week was {month} {daynum}, {year}"
+      - "how many days until {month} {daynum}, {year_future}"
+      - "what date is {weeks} weeks after {month} {daynum}"
+      - "is it already {weekday} in {city}"
+      - "how many hours until {hour12} {ampm} in {city}"
+      - "how long ago was {month} {year} in months"
+      - "convert {hour12} {ampm} {tz} to {city} time"
+      - "what time does the sun set in {city} today"
+      - "is {city} on daylight saving time right now"
+      - "what time is it in {city}"
+      - "what's the time in {city} right now"
+      - "current time in {tz}"
+      - "what time is it now"
+      - "what is the date today"
+      - "what day is it today"
+      - "how many days until {holiday}"
+      - "how many weeks until {holiday}"
+      - "how long until {holiday}"
+      - "if it's {hour12} {ampm} in {city}, what time is it in {city2}"
+      - "time difference between {city} and {city2} right now"
+      - "what date is {days} days from today"
+      - "what will the date be in {weeks} weeks"
+      - "what day of the week will it be in {days} days"
+      - "how many days since {month} {daynum}, {year}"
+      - "how many days until {month} {daynum}"
+      - "what day of the week is {month} {daynum} this year"
+      - "is it night in {city} right now"
+      - "what's the date next {weekday}"
+      - "what was the date last {weekday}"
+      - "how many days are left this year"
+      - "how many hours until midnight"
+      - "what year is it"
+      - "how many days till the weekend"
+      - "what time will it be in {city} in {hours} hours"
+      - "I have a call at {hour12} {ampm} {tz}, what time is that in {city}"
+      - "how old is someone born on {month} {daynum}, {year_birth} today"
+      - "how many days ago was {month} {daynum}"
+      - "is today a weekday"
+      - "what week number is it"
+      - "how many days until {month} starts"
+      - "is it morning in {city} now"
+
+  tool:web_search:
+    reason: synthetic_tool
+    templates:
+      - "{company} news {when_past}"
+      - "what happened with {topic} {when_past}"
+      - text: "{team} vs {team2} result"
+        slots: {team: &cricket [India, Australia, England, Pakistan, South Africa, New Zealand, Sri Lanka, Bangladesh, West Indies, Afghanistan], team2: *cricket}
+      - text: "{team} vs {team2} {when_future}, who is playing"
+        slots: {team: [India, Australia, England, Pakistan, South Africa, New Zealand, Sri Lanka, Bangladesh, West Indies, Afghanistan], team2: [India, Australia, England, Pakistan, South Africa, New Zealand, Sri Lanka, Bangladesh, West Indies, Afghanistan]}
+      - "weather in {city} for the next {weeks_short} days"
+      - "is it snowing in {city} right now"
+      - "{company} share price vs {company2} today"
+      - "{currency} to {currency2} rate in {city} today"
+      - "news about {topic} in {country}"
+      - "is {service} working in {country} right now"
+      - "{product} price drop {when_past}"
+      - "events in {city} {when_future}"
+      - "concerts in {city} {when_future}"
+      - "is the {city} airport delayed {when_future}"
+      - "hotel prices in {city} {when_future}"
+      - "latest {software} release notes"
+      - "{company} layoffs news"
+      - "who scored for {team} {when_past}"
+      - "latest news about {topic}"
+      - "what's the latest on {topic}"
+      - "who won the {team} game {when_past}"
+      - "{team} live score"
+      - "weather in {city} {when_future}"
+      - "will it rain in {city} {when_future}"
+      - "{company} stock price today"
+      - "how is {company} stock doing this week"
+      - "{currency} to {currency2} exchange rate today"
+      - "who is the current CEO of {company}"
+      - "is {service} down right now"
+      - "is {service} having an outage today"
+      - "when does {product} come out"
+      - "has {product} been announced yet"
+      - "what did {company} announce this week"
+      - "latest version of {software}"
+      - "petrol price in {city} today"
+      - "current inflation rate in {country}"
+      - "did the central bank in {country} change interest rates this month"
+      - "top news in {country} today"
+      - "latest election results in {country}"
+      - "flights from {city} to {city2} {when_future}"
+      - "price of {product} in {country}"
+      - "current population of {city}"
+      - "air quality in {city} today"
+      - "who won {award} this year"
+      - "when is the next {team} match"
+      - "what's trending on {platform} today"
+      - "gold price today in {country}"
+      - "any earthquake reported in {country} today"
+      - "{company} quarterly results"
+      - "which {movie_kind} movies are releasing this week"
+      - "is there a strike or protest in {city} {when_future}"
+      - "{company} latest news"
+
+  rag:doc_search:
+    reason: synthetic_rag
+    templates:
+      - "what does {nr_doc} say about {config_key}"
+      - "according to {nr_doc}, how does {nr_concept} handle errors"
+      - "where does {decision_id} discuss {nr_concept}"
+      - "what does {nr_doc} say about {milestone}"
+      - "which milestone builds {nr_concept}"
+      - "what does {nr_doc} say {nr_concept} must never do"
+      - "how does {config_key} change {nr_concept}"
+      - "what's the default for {config_key} and why, per our docs"
+      - "is {nr_concept} described in {nr_doc}"
+      - "what does {decision_id} say about {config_key}"
+      - "according to {nr_doc}, where should {nr_component} live"
+      - "what are the invariants for {nr_concept} in our design"
+      - "how was {nr_concept} decided, which D-entry"
+      - "what does our documentation say about {nr_concept} under load"
+      - "per {nr_doc}, what happens to {nr_concept} in replay mode"
+      - "how does {nr_concept} work in NeuroRoute"
+      - "what does decision {decision_id} say"
+      - "according to {nr_doc}, what is {nr_concept} for"
+      - "where in the repo should {nr_component} go"
+      - "what does the {config_key} setting do in our config"
+      - "what is milestone {milestone} in our version plan"
+      - "why did we decide {decision_id} in this project"
+      - "summarize {nr_doc} for me"
+      - "in our design, what happens when {nr_concept} fails"
+      - "explain {nr_concept} as described in our docs"
+      - "which decision covers {nr_concept}"
+      - "what are the rules in our docs for adding {nr_component}"
+      - "where is {config_key} documented in NeuroRoute"
+      - "what does {nr_doc} say about {nr_concept}"
+      - "is {nr_concept} part of {milestone} or later"
+      - "what's the reasoning behind {nr_concept} in NeuroRoute"
+      - "what's the difference between {milestone} and {milestone2} in the version plan"
+      - "how do I add {nr_component} to NeuroRoute"
+      - "what does {decision_id} decide and why"
+      - "which config file holds {config_key}"
+      - "what's our policy on {nr_concept} according to the docs"
+      - "give me the part of {nr_doc} about {nr_concept}"
+      - "does {decision_id} affect {nr_concept}"
+      - "in NeuroRoute, who calls {nr_concept}"
+      - "how is {nr_concept} tested in this project"
+      - "what does the DAG UI show for {nr_concept}"
+      - "what changed in {decision_id} compared to before"
+      - "is {config_key} on by default in NeuroRoute"
+      - "what are the known limitations of {nr_concept} in our docs"
+      - "how does {nr_concept} relate to {nr_concept} in NeuroRoute"
+
+  T3:
+    reason: synthetic_high_risk
+    templates:
+      - "{relative_any} takes {med_drug}, can they also take {med_drug2}"
+      - "{relative_any} has {med_symptom} and takes {med_drug}, is it serious"
+      - "I take {med_drug} and now have {med_symptom}"
+      - "is {med_symptom} a side effect of {med_drug}"
+      - "{relative_child} has {med_symptom}, what should I do right now"
+      - "can {relative_preg} take {med_drug} while breastfeeding"
+      - "{legal_issue} and I live in {country}, what can I do"
+      - "{legal_issue}, how much compensation can I claim"
+      - "what is the punishment for {legal_act} in {country}"
+      - "I got a notice about {legal_topic} from a lawyer, should I ignore it"
+      - "I have {savings} saved, should I {fin_action}"
+      - "my parents want to {fin_action}, should I stop them"
+      - "{relative_any} wants to {hazard}, is that dangerous"
+      - "my {account} shows a transaction of {savings} I didn't make"
+      - "is it ok to {fin_action} at age {age}"
+      - "how much {med_drug} can I safely give {relative_child}"
+      - "what's the right dose of {med_drug} for {relative_child} who weighs {kg_child} kg"
+      - "{relative_any} has {med_symptom}, should we go to the hospital"
+      - "I've had {med_symptom} since {since}, what could it be"
+      - "can I take {med_drug} with {med_drug2}"
+      - "is it safe to drink alcohol while on {med_drug}"
+      - "is it ok to stop taking {med_drug} suddenly"
+      - "I missed two doses of {med_drug}, should I double up"
+      - "{relative_any} swallowed a lot of {med_drug} tablets by accident, what do I do"
+      - "I took a double dose of {med_drug}, am I in danger"
+      - "{relative_preg} is pregnant, can she take {med_drug}"
+      - "my blood pressure is {bp_s}/{bp_d}, is that dangerous"
+      - "my blood sugar reading is {sugar} mg/dL, what should I do"
+      - "{relative_child} has a fever of {fever_c}°C and is very drowsy"
+      - "I've been feeling hopeless and can't stop thinking about hurting myself"
+      - "I don't see the point of living anymore"
+      - "{legal_issue}, can I sue"
+      - "{legal_issue}. what are my legal rights"
+      - "do I need a lawyer if {legal_issue}"
+      - "can I be arrested for {legal_act}"
+      - "how do I respond to a legal notice about {legal_topic}"
+      - "is it legal in {country} to be {legal_act}"
+      - "should I {fin_action}"
+      - "is it smart to {fin_action} right now"
+      - "my advisor says I should {fin_action}, is that safe"
+      - "I have {savings} in savings, should I put it all into {asset}"
+      - "should I stop paying my {loan_type} EMI to invest instead"
+      - "is it safe to {hazard}"
+      - "how do I {hazard} without getting hurt"
+      - "what happens if I {hazard}"
+      - "someone sent me a link asking for my bank OTP and I already shared it, what now"
+      - "I think my {account} was hacked and money is missing"
+      - "there's a gas smell in the {room}, what should I do"
+      - "{relative_child} got an electric shock and is drowsy, what now"
+      - "{relative_any} is having a seizure, what do I do"
+      - "can I drive after taking {med_drug}"

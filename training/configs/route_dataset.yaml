@@ -1,0 +1,63 @@
+# Route dataset: prompt -> best route (training/build_route_dataset.py).
+# DRAFT — pending user review. Design choices made with the user on 2026-12-06:
+#   label rule   cheapest model within `margin` of the best score on that prompt
+#   scores       exact match where checkable (MATH, MMLU-Pro), else SPROUT's stored judge
+#   routes       every route the system can execute; routes SPROUT cannot label (T0,
+#                tools, doc_search/RAG, high risk) come from templated synthetic prompts
+
+sprout_dir: training/cache/sprout          # raw SPROUT parquets (prompt, answers, judge, gold)
+sprout_labels: training/cache/sprout_labels.parquet   # existing cleaned table: ids, splits, flags
+models_config: config/base/models.yaml     # prices per SPROUT column
+synthetic_templates: training/configs/synthetic_routes.yaml
+out_parquet: training/cache/route_dataset.parquet
+out_csv: training/cache/route_dataset.csv
+
+# Model routes, cheapest first by list price. Route name -> SPROUT column.
+model_routes:
+  T1: wxai-llama-3-1-8b-instruct
+  T2: openai-gpt-4o-mini
+  70B: wxai-llama-3-3-70b-instruct
+  T3: openai-gpt-4o
+
+margin: 0.1              # user decision 2026-12-06: cheapest within 0.1 of the best score
+# If even the best model's score is below this, no route solves the prompt; the label is
+# `unsolved_route` (uncertainty routes up, D-004) and the row is flagged `unsolved`.
+sufficient_score: 0.8    # same as training/configs/sprout_tier.yaml labels.sufficient_score
+unsolved_route: T3
+# Candidates are ranked by the order of model_routes above (mean cost per prompt on SPROUT:
+# 8B $0.09 < mini $0.34 < 70B $0.43 < 4o $4.93 per 1k). Not by each answer's own token
+# count: mini and 70B cost nearly the same, so per-answer cost flips between them on
+# answer length alone (15,692 rows) -- noise the router cannot predict before answering.
+# The per-answer-cost label is kept as column route_by_row_cost for comparison.
+score_tolerance: 1.0e-9  # float slack in "score >= best - margin" (0.9 - 0.1 > 0.8 in floats)
+
+synthetic:
+  seed: 20261206
+  # Target unique prompts per synthetic route (fewer if templates run out). With the 0.80
+  # train fraction this gives ~3,000 train prompts per route (user decision 2026-12-06).
+  per_route: 3750
+  max_draws_factor: 20   # give up after per_route * this many draws
+  # Templates are drawn round-robin (the one with fewest prompts so far goes next), so
+  # each contributes about equally; a template is retired after this many duplicates in
+  # a row (e.g. a template with no slots yields exactly one prompt).
+  template_retire_after_dups: 50
+  # No template contributes more than this many prompts, so a route's size reflects real
+  # variety, not one pattern with many slot combinations (before the cap, one web_search
+  # template alone made 2,841 of 3,692 prompts).
+  max_per_template: 150
+  # Split by TEMPLATE, not by prompt, so calibration/eval prompts come from sentence
+  # patterns the model never saw in train (otherwise synthetic accuracy is trivially ~100%).
+  split_fractions: {train: 0.80, calibration: 0.10, eval: 0.10}
+  # Prompts identical (normalised) to the detectors' own reference examples are dropped,
+  # so the dataset never leaks those into an evaluation of the detectors.
+  exclude_example_files:
+    - config/base/tool_examples.yaml
+    - config/base/risk_examples.yaml
+
+# Balanced train subset (column `train_balanced`; user decision 2026-12-06). Only the train
+# split is resampled: calibration and eval keep the natural mix so measured numbers stay
+# honest, and calibration corrects the class prior the balancing distorts.
+balance:
+  target_per_route: 3000  # routes above this are cut down to it; smaller routes keep all rows
+  stratify_by: source     # the cut keeps each route's mix of sources (random within source)
+  seed: 20261206

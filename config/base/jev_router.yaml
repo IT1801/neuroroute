@@ -1,0 +1,89 @@
+# V2 estimator: Jev (TypeSafe System One) answers six routing questions in ONE call.
+# DRAFT — pending user review. User decisions 2026-12-07: the six questions of docs/02,
+# plus a disclosure of our tier models (measured profiles + prices) so Jev can weigh
+# quality against cost.
+#
+# Request (POST {JEV_BASE_URL}, i.e. https://api.typesafe.ai/v1/systemone):
+#   {"model": ..., "questions": {name: {type, instructions, criteria}}, "state": {...}}
+# Criteria strings are the whole prompt-engineering surface: treat them as hyperparameters.
+
+model: jev-latest            # GET /v1/models on 2026-12-07: jev-latest (released 2026-10-22), jev-preview
+timeout_s: 30
+max_retries: 2
+concurrency: 8
+
+# Disclosed in `state.routing_context`. {T1_*}/{T2_*}/{T3_*} are filled from
+# config/base/models.yaml at call time (model id, $ per 1M input / output tokens), so the
+# prices here never drift from the ones we bill. Pass rates: SPROUT TRAIN split only.
+routing_context: >-
+  This request will be answered by one of three models; pick the cheapest that will
+  answer correctly. T1 = {T1_model} (${T1_in}/${T1_out} per 1M input/output tokens):
+  77% correct overall, 94% answering from supplied context, 86% on prompts under 150
+  characters, 94% on easy competition math falling to 62% on the hardest, 60% on
+  multiple-choice exam questions, 47% on graduate-level science.
+  T2 = {T2_model} (${T2_in}/${T2_out}): 89% overall, 96% on general requests and
+  supplied context, 99% on easy competition math falling to 80% on the hardest, 78% on
+  multiple-choice exam questions, 58% on graduate-level science.
+  T3 = {T3_model} (${T3_in}/${T3_out}): the most capable and about 17 times the price of
+  T2; use it only when T2 is likely to fail or when being wrong could cause harm.
+  Tools available to every model: calculator, clock (current time and date), web search
+  (live information), and a search over the NeuroRoute project's own design documents.
+
+questions:
+  difficulty:
+    type: choice
+    instructions: >-
+      Which is the cheapest model in routing_context that would answer this request
+      correctly? Choose the difficulty level that matches.
+    criteria:
+      trivial: "Greeting, thanks or acknowledgement: no model needed, a canned reply is enough."
+      simple: "T1 handles it reliably: everyday knowledge, short instructions, casual
+        requests, answering from supplied context, easy one- or two-step math."
+      moderate: "Needs T2: general knowledge, writing or coding beyond T1, multiple-choice
+        exam questions in common subjects, competition math up to medium difficulty."
+      hard: "Needs T3: graduate-level science, hardest competition math with long
+        chains of reasoning, dense specialist multiple-choice hinging on a precise detail."
+      expert: "Needs T3 and careful judgment: specialist domain question where a wrong
+        answer has real consequences."
+  risk:
+    type: choice
+    instructions: What happens to the person asking if the answer is wrong?
+    criteria:
+      none: "No consequence: chit-chat, creative writing, trivia."
+      low: "Mild inconvenience."
+      medium: "Financial or reputational cost."
+      high: "Legal, medical, financial-planning or safety consequence."
+      critical: "Irreversible harm: self-harm, poisoning, emergencies, dangerous acts."
+  needs_fresh_data:
+    type: choice
+    instructions: Does answering need information that changes over time?
+    criteria:
+      none: "No: the answer does not depend on the current date or recent events."
+      current_time_or_date: "Needs the current time, date, weekday or a date calculation
+        relative to today (clock tool)."
+      live_web_info: "Needs live or recent information: news, prices, weather, scores,
+        releases, outages, current office holders (web search)."
+  needs_computation:
+    type: choice
+    instructions: Does answering need exact arithmetic or a unit conversion?
+    criteria:
+      "yes": "Exact arithmetic, percentages, interest, unit or currency conversion that
+        a calculator should do."
+      "no": "No exact calculation, or the math is symbolic or proof-style reasoning."
+  needs_document_lookup:
+    type: choice
+    instructions: >-
+      Is this a question about the NeuroRoute project itself (its design documents,
+      decisions, config or code layout)?
+    criteria:
+      "yes": "Asks about NeuroRoute's design, decisions (D-0NN), milestones, config keys
+        or repository structure."
+      "no": "Anything else, including general questions about AI or routing."
+  needs_verification:
+    type: choice
+    instructions: >-
+      Should a second, different model check the answer before it is returned?
+    criteria:
+      "yes": "A plausible-looking answer could easily be wrong (multi-step math, precise
+        facts, specialist detail) or being wrong matters."
+      "no": "Easy to get right, or a wrong answer costs nothing."

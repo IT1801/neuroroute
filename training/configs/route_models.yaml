@@ -1,0 +1,110 @@
+# Route classifiers on the route dataset (training/train_route_models.py).
+# DRAFT — pending user review. User decisions 2026-12-06: compare XGBoost, AdaBoost,
+# random forest, LightGBM, logistic regression and others; tune the winner; winner chosen by
+# routing value on calibration (+ macro-F1 tie-break), eval touched once for the winner.
+
+dataset: training/cache/route_dataset.parquet
+synthetic_embeddings_dir: training/cache/embeddings   # synthetic prompts embedded at routing length
+train_rows: train_balanced   # boolean column of the dataset that selects training rows
+seed: 20261206
+
+# Features: bge-small embedding at routing length (D-017, 384 dims) + the 11 hand features
+# in training/features.py. Same inputs the served router sees.
+
+selection:
+  # Routing value on SPROUT calibration prompts (rows with all four model scores):
+  # route each prompt by the prediction, take that model's stored score and cost.
+  cost_cap: 0.5            # eligible only at <= this cost ratio vs always-GPT-4o
+  quality_tie: 0.005       # within this much quality of the best, higher macro-F1 wins
+  # A predicted route that is not a model, applied to a real (SPROUT) question:
+  tool_routes_answer_with: T2   # tools/RAG are prefetched and the mid tier answers (D-026)
+  t0_quality: 0.0               # a canned greeting does not answer a real question
+
+models:
+  logreg:
+    kind: sklearn.linear_model.LogisticRegression
+    scale: true
+    params: {C: 1.0, max_iter: 3000}
+  linear_svm:
+    kind: sklearn.svm.LinearSVC
+    scale: true
+    params: {C: 0.1, max_iter: 5000}
+  knn:
+    kind: sklearn.neighbors.KNeighborsClassifier
+    scale: true
+    params: {n_neighbors: 25, weights: distance, n_jobs: -1}
+  random_forest:
+    kind: sklearn.ensemble.RandomForestClassifier
+    params: {n_estimators: 400, min_samples_leaf: 2, n_jobs: -1, random_state: 0}
+  extra_trees:
+    kind: sklearn.ensemble.ExtraTreesClassifier
+    params: {n_estimators: 400, min_samples_leaf: 2, n_jobs: -1, random_state: 0}
+  adaboost:
+    kind: sklearn.ensemble.AdaBoostClassifier
+    base_tree_depth: 3
+    params: {n_estimators: 200, learning_rate: 0.5, random_state: 0}
+  hist_gb:
+    kind: sklearn.ensemble.HistGradientBoostingClassifier
+    params: {max_iter: 400, learning_rate: 0.1, random_state: 0}
+  xgboost:
+    kind: xgboost.XGBClassifier
+    params: {n_estimators: 400, max_depth: 6, learning_rate: 0.1, subsample: 0.9,
+             colsample_bytree: 0.5, tree_method: hist, n_jobs: 8, random_state: 0}
+  lightgbm:
+    kind: lightgbm.LGBMClassifier
+    params: {n_estimators: 400, learning_rate: 0.05, num_leaves: 31, subsample: 0.9,
+             subsample_freq: 1, colsample_bytree: 0.5, n_jobs: 8, random_state: 0, verbose: -1}
+  mlp:
+    kind: sklearn.neural_network.MLPClassifier
+    scale: true
+    params: {hidden_layer_sizes: [256], alpha: 0.001, early_stopping: true, max_iter: 300,
+             random_state: 0}
+
+# Random search for the winner (stage `tune`). Lists are sampled uniformly; {log: [a, b]}
+# is log-uniform; {int: [a, b]} uniform integer.
+tuning:
+  n_trials: 40
+  spaces:
+    lightgbm:
+      n_estimators: {int: [200, 1500]}
+      learning_rate: {log: [0.01, 0.2]}
+      num_leaves: {int: [15, 127]}
+      min_child_samples: {int: [5, 100]}
+      colsample_bytree: [0.2, 0.3, 0.5, 0.7, 1.0]
+      subsample: [0.6, 0.8, 1.0]
+      reg_lambda: {log: [0.001, 10.0]}
+    xgboost:
+      n_estimators: {int: [200, 1500]}
+      learning_rate: {log: [0.01, 0.2]}
+      max_depth: {int: [3, 10]}
+      min_child_weight: {log: [0.5, 20.0]}
+      colsample_bytree: [0.2, 0.3, 0.5, 0.7, 1.0]
+      subsample: [0.6, 0.8, 1.0]
+      reg_lambda: {log: [0.01, 10.0]}
+    random_forest:
+      n_estimators: {int: [200, 1000]}
+      max_features: [sqrt, log2, 0.1, 0.2]
+      min_samples_leaf: {int: [1, 10]}
+    extra_trees:
+      n_estimators: {int: [200, 1000]}
+      max_features: [sqrt, log2, 0.1, 0.2]
+      min_samples_leaf: {int: [1, 10]}
+    logreg:
+      C: {log: [0.001, 100.0]}
+    linear_svm:
+      C: {log: [0.0001, 10.0]}
+    mlp:
+      hidden_layer_sizes: [[128], [256], [512], [256, 128], [512, 256]]
+      alpha: {log: [0.00001, 0.1]}
+      learning_rate_init: {log: [0.0001, 0.01]}
+    hist_gb:
+      max_iter: {int: [200, 1500]}
+      learning_rate: {log: [0.01, 0.2]}
+      max_leaf_nodes: {int: [15, 127]}
+      l2_regularization: {log: [0.001, 10.0]}
+    knn:
+      n_neighbors: {int: [5, 100]}
+      weights: [uniform, distance]
+    adaboost:
+      n_estimators: {int: [100, 800]}
+      learning_rate: {log: [0.05, 1.5]}
