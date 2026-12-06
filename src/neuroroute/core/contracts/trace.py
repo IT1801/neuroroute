@@ -87,6 +87,9 @@ class Response(BaseModel):
     degraded: bool
     trace_id: str
     verifier_reasons: list[str] = Field(default_factory=list)
+    # D-034: set when the returned answer's final verifier check did not pass (status
+    # unverified / low_confidence); None for verified answers and T0 replies.
+    alert: str | None = None
     mode: RunMode
     latency_estimated: bool = False
     # REPLAY: model calls whose stored output was capped (runtime.yaml replay.max_output_tokens).

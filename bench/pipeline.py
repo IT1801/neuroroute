@@ -60,18 +60,26 @@ async def _one(
     base = {"item_id": item.id, "policy": policy, "source": item.source}
     estimated = env.mode is Mode.REPLAY
     async with sem:
-        try:
-            req = binding.make_request(item)
-            async with asyncio.timeout(env.cfg.pipeline.timeout_s):
-                raw = await binding.run(req, binding.make_context(req))
-            resp = ResponseView.model_validate(raw)
-        except TimeoutError:
-            return ItemOutcome(
-                **base, tier_path=[], score=None, usd=0.0, latency_ms=math.nan,
-                latency_estimated=estimated, status="error", error="pipeline timeout",
-            )  # fmt: skip
-    if env.client is not None:
-        env.client.add_spend(resp.total_usd)  # the pipeline's own calls count toward the cap
+        # LIVE: a request that hit a provider rate limit (HTTP 429, e.g. OpenRouter's
+        # new-account rpm) is re-run after live.rate_limit_wait_s, at most live.max_retries
+        # times (D-032). Every attempt's spend counts toward the cap; the last attempt is kept.
+        for attempt in range(_rate_limit_attempts(env)):
+            try:
+                req = binding.make_request(item)
+                ctx = binding.make_context(req)
+                async with asyncio.timeout(env.cfg.pipeline.timeout_s):
+                    raw = await binding.run(req, ctx)
+                resp = ResponseView.model_validate(raw)
+            except TimeoutError:
+                return ItemOutcome(
+                    **base, tier_path=[], score=None, usd=0.0, latency_ms=math.nan,
+                    latency_estimated=estimated, status="error", error="pipeline timeout",
+                )  # fmt: skip
+            if env.client is not None:
+                env.client.add_spend(resp.total_usd)  # the pipeline's calls count toward the cap
+            if not _hit_rate_limit(ctx) or attempt == _rate_limit_attempts(env) - 1:
+                break
+            await asyncio.sleep(env.cfg.live.rate_limit_wait_s)
 
     abstained = resp.status == ABSTAIN_STATUS
     score: float | None = None
@@ -104,6 +112,19 @@ async def _one(
         text_mismatch=mismatch,
         # REPLAY: the pipeline caps stored output tokens like the baselines do.
         tokens_capped=resp.replay_tokens_capped > 0,
+    )
+
+
+def _rate_limit_attempts(env: RunEnv) -> int:
+    if env.mode is not Mode.LIVE:
+        return 1
+    return env.cfg.live.max_retries + 1
+
+
+def _hit_rate_limit(ctx: Any) -> bool:
+    """True when any span of this request failed with a provider rate limit (HTTP 429)."""
+    return any(
+        "RateLimitError" in (getattr(s, "error", None) or "") for s in getattr(ctx, "spans", [])
     )
 
 

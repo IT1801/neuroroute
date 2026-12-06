@@ -359,8 +359,9 @@ export class Simulator {
         decision = "terminate";
         finalStatus = "ok";
       } else if (tier === "T3") {
-        decision = "abstain";
-        finalStatus = "low_confidence";
+        // D-032: FAIL at the top tier returns the answer flagged (tiers.yaml top_tier_fail).
+        decision = "terminate";
+        finalStatus = "unverified";
       } else if (attempt >= this.sim.max_escalations) {
         decision = "terminate";
         finalStatus = "escalation_limit";

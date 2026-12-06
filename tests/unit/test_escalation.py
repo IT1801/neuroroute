@@ -65,8 +65,16 @@ def test_fail_escalates_one_tier() -> None:
     assert decide(report(False), Tier.T2, 1, b, CostEstimate(), C.tiers).next_tier is Tier.T3
 
 
-def test_fail_at_t3_abstains() -> None:
+def test_fail_at_t3_returns_answer_unverified() -> None:
+    # D-032 (tiers.yaml top_tier_fail: flag): no abstention, the answer is returned flagged.
+    assert C.tiers.top_tier_fail == "flag"
     d = decide(report(False), Tier.T3, 0, budget_for(Tier.T3, C.tiers), None, C.tiers)
+    assert d.action == "terminate" and d.status is Status.UNVERIFIED and d.next_tier is None
+
+
+def test_fail_at_t3_abstains_when_configured() -> None:
+    tiers = C.tiers.model_copy(update={"top_tier_fail": "abstain"})  # D-010 behaviour
+    d = decide(report(False), Tier.T3, 0, budget_for(Tier.T3, tiers), None, tiers)
     assert d.action == "abstain" and d.status is Status.LOW_CONFIDENCE
 
 

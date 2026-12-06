@@ -39,6 +39,7 @@ class SpanKind(StrEnum):
 class Status(StrEnum):
     OK = "ok"
     LOW_CONFIDENCE = "low_confidence"        # abstained
+    UNVERIFIED = "unverified"                # FAIL at the top tier, answer returned flagged (D-032)
     BUDGET_EXHAUSTED = "budget_exhausted"
     ESCALATION_LIMIT = "escalation_limit"
     NO_IMPROVEMENT = "no_improvement"
@@ -272,6 +273,10 @@ class Response(BaseModel):
     escalations: int
     degraded: bool
     trace_id: str
+    # D-034: user-facing warning when the returned answer's final verifier check did not
+    # pass (status unverified / low_confidence). None for verified answers and T0 replies.
+    # Text from tiers.yaml `alerts`; includes the verifier's one-line reason.
+    alert: str | None
 
 class Trace(BaseModel):
     request_id: str

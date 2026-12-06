@@ -32,7 +32,7 @@ tiers:
   T1:
     role: small
     graph_node: small
-    tools: {prefetch: false, offer_native: false, max_rounds: 0}
+    tools: {prefetch: false, offer_native: false, offer_only_when_predicted: true, max_rounds: 0}
     generation:
       max_tokens: 1024         # approved 2026-12-05
       temperature: 0.0         # approved 2026-12-05
@@ -47,7 +47,9 @@ tiers:
     graph_node: medium
     vision_graph_node: vision_medium
     # docs/03: one reactive tool round at T2.
-    tools: {prefetch: true, offer_native: true, max_rounds: 1}   # max_rounds approved 2026-12-05
+    # offer_only_when_predicted (D-032, user decision 2026-12-06): no tool predicted -> no tools
+    # offered, so no extra round trip.
+    tools: {prefetch: true, offer_native: true, offer_only_when_predicted: true, max_rounds: 1}   # max_rounds approved 2026-12-05
     generation:
       max_tokens: 1024         # approved 2026-12-05
       temperature: 0.0         # approved 2026-12-05
@@ -62,7 +64,7 @@ tiers:
     graph_node: large
     vision_graph_node: vision_large
     # docs/03: two reactive tool rounds at T3.
-    tools: {prefetch: true, offer_native: true, max_rounds: 2}   # max_rounds approved 2026-12-05
+    tools: {prefetch: true, offer_native: true, offer_only_when_predicted: true, max_rounds: 2}   # max_rounds approved 2026-12-05
     generation:
       max_tokens: 2048         # approved 2026-12-05
       temperature: 0.0         # approved 2026-12-05
@@ -78,6 +80,18 @@ tiers:
 enforce_latency_budget: false  # approved 2026-12-05
 # Hard wall-clock cap for one request; every timeout is bounded by what is left of it.
 request_deadline_ms: 180000    # approved 2026-12-05
+# Verifier FAIL at the top tier (D-032, user decision 2026-12-06): flag = return the answer as
+# status `unverified` (graded by the benchmark); abstain = the D-010 behaviour (low_confidence,
+# scored 0 in the benchmark headline).
+top_tier_fail: flag
+
+# User-facing alert on the Response whenever the returned answer's final verifier check did
+# NOT pass, at any tier (D-034, user decision 2026-12-07). The answer is still returned; the
+# verifier stays on everywhere. {reason} = the verifier's one-line reason.
+alerts:
+  low_confidence: "⚠ Low confidence: an independent model checked this answer and could not confirm it. Reason: {reason}. Please double-check before relying on it."
+  low_confidence_no_reason: "⚠ Low confidence: an independent model checked this answer and could not confirm it. Please double-check before relying on it."
+  no_answer: "⚠ No answer: every model attempt failed, so there is nothing verified to show."
 
 # Pre-flight cost/latency estimate per model node (budget checks before escalating).
 plan_estimate:

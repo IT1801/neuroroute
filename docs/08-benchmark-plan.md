@@ -115,6 +115,7 @@ result wearing a good average.
 | **Escalation precision** | Of escalated requests, fraction where quality actually improved | Is escalation earning its cost? |
 | Escalation recall | Of under-routed requests, fraction caught by escalation | **The safety net's true value** |
 | Abstention rate | Fraction returning `low_confidence` | Honesty |
+| Unverified rate | Fraction returning `unverified` (answered, but the verifier failed the top tier's answer, D-032). Graded like any answer; counted from `status` in `scores.jsonl` (not yet a report column) | Honesty |
 | Tier distribution | Share per tier | Is routing happening at all? |
 
 **Escalation recall is the number that validates the whole architecture.** The design bets
@@ -308,6 +309,7 @@ python -m bench.run --mode replay --data-root <checkout with training/cache>
 python -m bench.run --mode live --dry-run        # spend estimate only, no key needed
 python -m bench.run --mode live --limit 5        # paid pilot
 python -m bench.run --mode live --offset 236      # held-out slice of the same seeded sample (D-026)
+python -m bench.run --mode live --exclude ids.json   # skip prompts used for tuning (D-032)
 python -m bench.run --mode live                  # full run, cap-checked
 python -m bench.report runs/bench-<name>-<ts>/report.json   # markdown for the README
 python -m bench.charts runs/bench-<name>-<ts>               # re-render charts

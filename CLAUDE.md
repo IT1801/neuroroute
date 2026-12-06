@@ -65,7 +65,8 @@ They look like bugs and aren't. Each is a recorded decision in
 - **Jev is not an encoder** and returns no embeddings. V1 uses it as the judgment layer
   directly. (D-002)
 - **The verifier is a different model family** from the generator, deliberately. (D-008)
-- **Abstention is a valid outcome**, not a failure to fix. (D-010)
+- **Abstention is a valid outcome**, not a failure to fix. (D-010; since D-032 a FAIL at T3
+  returns the answer flagged `unverified`, and abstention is kept for "no answer at all".)
 - **`best_of(history)` never returns a lower-confidence draft** than an earlier attempt.
   Escalation must not be able to make the answer worse.
 - **Discarded speculative work still emits spans.** We paid for it; hiding it would flatter

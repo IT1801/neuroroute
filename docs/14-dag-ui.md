@@ -148,7 +148,8 @@ Append one JSON object per line to `runs/live/spans.jsonl`:
   - A name containing "ocr", "keyframe"/"video" or "asr"/"audio"/"speech" maps to that
     branch.
 - **Trace:** any object with `tier_path`, `final_status`, `total_ms` and `total_usd` ends a
-  request. `final_status = low_confidence` routes the request to Abstain.
+  request. `final_status = low_confidence` routes the request to Abstain; `unverified`
+  (D-032) goes to Response, with a "!" status mark.
 - **Request start (optional):** `{"type": "request", "request_id", "text", "risk",
   "modality", "started_at"}` fills in the feed text.
 

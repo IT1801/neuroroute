@@ -121,6 +121,8 @@ class T0Config(_Strict):
 class TierToolsConfig(_Strict):
     prefetch: bool
     offer_native: bool
+    # D-032: offer native tool calling only when the estimator predicted a tool.
+    offer_only_when_predicted: bool
     max_rounds: int
 
 
@@ -161,11 +163,23 @@ class PromptTemplates(_Strict):
     carry_forward_block: str
 
 
+class AlertsConfig(_Strict):
+    """User-facing alerts on the Response when the final verifier check did not pass (D-034)."""
+
+    low_confidence: str  # {reason}
+    low_confidence_no_reason: str
+    no_answer: str
+
+
 class TiersConfig(_Strict):
     t0: T0Config
     tiers: dict[str, TierConfig]
     enforce_latency_budget: bool
     request_deadline_ms: float
+    # FAIL at the top tier: "flag" returns the answer as Status.UNVERIFIED (D-032);
+    # "abstain" is the D-010 behaviour (Status.LOW_CONFIDENCE).
+    top_tier_fail: Literal["flag", "abstain"]
+    alerts: AlertsConfig
     plan_estimate: PlanEstimateConfig
     prompts: PromptTemplates
 

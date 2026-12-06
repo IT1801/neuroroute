@@ -133,6 +133,9 @@ def plan(
         attempt=attempt,
         vision=choice.vision,
         prefetch=prefetch,
-        offer_tools=tcfg.tools.offer_native and bool(tools),
+        # D-032: with offer_only_when_predicted, tools are offered only when the estimator
+        # predicted one (choice.prefetch); otherwise the model answers in one call.
+        offer_tools=tcfg.tools.offer_native
+        and (bool(choice.prefetch) or not tcfg.tools.offer_only_when_predicted),
         max_tool_rounds=tcfg.tools.max_rounds,
     )

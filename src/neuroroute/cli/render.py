@@ -20,10 +20,14 @@ def render(resp: Response, trace: Trace, spans_path: str) -> str:
     flag = ""
     if resp.status is Status.LOW_CONFIDENCE:
         flag = "  [LOW CONFIDENCE - abstained: every tier failed verification]"
+    elif resp.status is Status.UNVERIFIED:
+        flag = "  [UNVERIFIED - the top tier's answer failed verification]"
     elif resp.status is not Status.OK:
         flag = f"  [{resp.status.value}]"
     tier = resp.final_tier.name if resp.final_tier is not None else "-"
     out.append(f"=== Answer ({tier}, {resp.final_model}){flag}")
+    if resp.alert:
+        out.append(resp.alert)
     out.append(resp.text.rstrip() or "(empty)")
     out.append("")
     out.append(f"=== Trace {trace.request_id}  ({trace.trace_id})")

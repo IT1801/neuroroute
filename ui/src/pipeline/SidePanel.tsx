@@ -79,6 +79,7 @@ const STATUS_ICON: Record<string, string> = {
   ok: "✓",
   running: "…",
   low_confidence: "⦸",
+  unverified: "!",
   escalation_limit: "⚠",
   budget_exhausted: "⚠",
   no_improvement: "⚠",

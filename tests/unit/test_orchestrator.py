@@ -112,6 +112,7 @@ async def test_t1_pass(tmp_path: Path) -> None:
     assert resp.tier_path == [Tier.T1] and resp.status is Status.OK
     assert resp.final_model == "meta-llama/llama-3.1-8b-instruct" and resp.final_tier is Tier.T1
     assert resp.text == "answer from small" and resp.confidence == 1.0
+    assert resp.alert is None  # D-034: verified answers carry no alert
     assert ver.calls == ["small"]
     # telemetry: request record first, trace last, spans in between with graph ids
     assert sink.records[0].type == "request" and sink.records[-1].type == "trace"
@@ -145,13 +146,17 @@ async def test_t1_to_t2_escalation_carries_forward(tmp_path: Path) -> None:
     assert planners[1].meta["from"] == ["escalation"] and planners[1].tier is Tier.T2
 
 
-async def test_all_fail_abstains_with_t3_answer(tmp_path: Path) -> None:
+async def test_all_fail_returns_t3_answer_unverified(tmp_path: Path) -> None:
+    # D-032: FAIL at T3 returns T3's answer flagged as unverified, not an abstention.
     rt, _, ver = await runtime(tmp_path, passes={})
     resp, trace = await ask(rt)
     assert resp.tier_path == [Tier.T1, Tier.T2, Tier.T3]
-    assert resp.status is Status.LOW_CONFIDENCE and resp.confidence == 0.0
+    assert resp.status is Status.UNVERIFIED and resp.confidence == 0.0
     assert resp.text == "answer from large" and resp.final_tier is Tier.T3
-    assert len(resp.verifier_reasons) == 3 and trace.final_status is Status.LOW_CONFIDENCE
+    assert len(resp.verifier_reasons) == 3 and trace.final_status is Status.UNVERIFIED
+    # D-034: the answer is returned with an alert carrying the returned answer's FAIL reason.
+    assert resp.alert is not None and resp.alert.startswith("⚠ Low confidence")
+    assert "Reason: scripted bad for large." in resp.alert
 
 
 async def test_high_risk_starts_at_t3(tmp_path: Path) -> None:
@@ -235,6 +240,26 @@ async def test_tools_prefetched_in_parallel_and_offered_natively(tmp_path: Path)
     assert medium[0].meta["from"] == ["tools", "planner"]
 
 
+async def test_no_tool_predicted_means_no_tools_offered(tmp_path: Path) -> None:
+    # D-032: offer_only_when_predicted -> one model call, no tool round trip.
+    calls: list[Prompt] = []
+
+    def responder(p: Prompt) -> Completion:
+        calls.append(p)
+        return Completion(text="plain", model=p.model, usage=Usage(), usd=0.0, finish_reason="stop")
+
+    rt, _, _ = await runtime(
+        tmp_path,
+        passes={"medium": True},
+        odds=T2_ODDS,
+        tools={},
+        models=FakeModelClient(responder=responder),
+    )
+    resp, _ = await ask(rt, "explain tcp vs udp")
+    assert resp.tier_path == [Tier.T2] and resp.text == "plain"
+    assert len(calls) == 1 and not calls[0].tools
+
+
 async def test_tool_failure_becomes_result_not_exception(tmp_path: Path) -> None:
     calc = FakeTool(ToolName.CALCULATOR, fail=True)
     rt, _, _ = await runtime(
@@ -262,6 +287,18 @@ async def test_provider_failure_escalates(tmp_path: Path) -> None:
     resp, trace = await ask(rt)
     assert resp.tier_path == [Tier.T1, Tier.T2] and resp.status is Status.OK
     assert trace.attempts[0].draft.error and trace.attempts[0].confidence.hard_fails
+
+
+async def test_no_answer_at_all_abstains_not_unverified(tmp_path: Path) -> None:
+    # D-032: "unverified" returns an answer; when every generation failed there is none.
+    def responder(p: Prompt) -> str | Exception:
+        return ProviderError("down", retryable=False)
+
+    rt, _, _ = await runtime(tmp_path, passes={}, models=FakeModelClient(responder=responder))
+    resp, _ = await ask(rt)
+    assert resp.tier_path == [Tier.T1, Tier.T2, Tier.T3]
+    assert resp.status is Status.LOW_CONFIDENCE and resp.text == ""
+    assert resp.alert is not None and resp.alert.startswith("⚠ No answer")  # D-034
 
 
 async def test_replay_miss_writes_error_trace(tmp_path: Path) -> None:

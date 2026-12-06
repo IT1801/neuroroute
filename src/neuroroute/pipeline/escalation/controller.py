@@ -1,7 +1,8 @@
 """Stage 7: stop, escalate or abstain (docs/04, amended by the user's PASS/FAIL design).
 
     PASS                                  -> terminate (ok)
-    FAIL at T3                            -> abstain (low_confidence): T3's answer, flagged
+    FAIL at T3, top_tier_fail = flag      -> terminate (unverified): T3's answer, flagged (D-032)
+    FAIL at T3, top_tier_fail = abstain   -> abstain (low_confidence): T3's answer, flagged (D-010)
     FAIL, escalations used up             -> terminate (escalation_limit)
     FAIL, next tier would exceed budget   -> terminate (budget_exhausted)
     FAIL otherwise                        -> escalate one tier (T1 -> T2 -> T3)
@@ -31,6 +32,12 @@ def decide(
         return Decision(action="terminate", status=Status.OK, reason=f"PASS: {report.reason}")
 
     why = "; ".join([*report.hard_fails, report.reason]) if report.hard_fails else report.reason
+    if tier >= Tier.T3 and tiers.top_tier_fail == "flag":
+        return Decision(
+            action="terminate",
+            status=Status.UNVERIFIED,
+            reason=f"FAIL at T3, nothing left to escalate to; answer returned unverified: {why}",
+        )
     if tier >= Tier.T3:
         return Decision(
             action="abstain",

@@ -21,6 +21,8 @@ interface AskResult {
     mode: Mode;
     latency_estimated: boolean;
     verifier_reasons: string[];
+    // D-034: set when the answer's final verifier check did not pass.
+    alert?: string | null;
   };
   tier_choice: { tier: string; rule: number; rationale: string; prefetch: string[] } | null;
   risk: string | null;
@@ -194,6 +196,11 @@ function ResultCard({ entry, onClose }: { entry: Entry; onClose: () => void }) {
             <span className={`qb-status ${r.status}`}>{r.status.replace("_", " ")}</span>
             <span className="qb-mode">{r.mode === "replay" ? "REPLAY · stored answers, estimated latency" : "LIVE"}</span>
           </div>
+          {r.alert && (
+            <div className="qb-alert" role="alert">
+              {r.alert}
+            </div>
+          )}
           <div className="qb-answer">{r.text || <i>(empty answer)</i>}</div>
           <div className="qb-summary">
             <span>

@@ -175,6 +175,18 @@ def explain(trace: Trace) -> list[Step]:
                     tone="warn",
                 )
             )
+        elif d.status is Status.UNVERIFIED:
+            steps.append(
+                Step(
+                    label="Flagged",
+                    text=(
+                        "The check failed and there is no higher tier: the answer is returned, "
+                        "marked as not verified"
+                    ),
+                    detail=d.reason,
+                    tone="warn",
+                )
+            )
         elif d.action == "abstain":
             steps.append(
                 Step(
@@ -198,7 +210,7 @@ def explain(trace: Trace) -> list[Step]:
                 f"${r.total_usd:.4f}, {_secs(r.total_ms)}"
                 + (" (estimated)" if r.latency_estimated else "")
             ),
-            tone="ok" if ok else "bad",
+            tone="ok" if ok else ("warn" if r.status is Status.UNVERIFIED else "bad"),
         )
     )
     return steps

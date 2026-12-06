@@ -95,6 +95,9 @@ class SpanKind(StrEnum):
 class Status(StrEnum):
     OK = "ok"
     LOW_CONFIDENCE = "low_confidence"  # abstained
+    # FAIL at the top tier with tiers.yaml top_tier_fail = flag (D-032): the answer is
+    # returned, marked as not verified. Not an abstention; never cached.
+    UNVERIFIED = "unverified"
     BUDGET_EXHAUSTED = "budget_exhausted"
     ESCALATION_LIMIT = "escalation_limit"
     NO_IMPROVEMENT = "no_improvement"

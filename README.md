@@ -104,7 +104,7 @@ flowchart TD
     T0 --> RESP
     CHK -->|"FAIL, below T3"| ESC["Escalate one tier up<br/>T1 → T2 → T3"]
     ESC --> CHK2["re-run at the next tier"] --> CHK
-    CHK -->|"FAIL at T3"| ABS(["Abstain: best earlier answer,<br/>flagged low confidence"])
+    CHK -->|"FAIL at T3"| ABS(["Return the best answer,<br/>flagged unverified"])
 ```
 
 A predicted tool does not choose the tier. Its output is fetched in advance and the router
@@ -132,7 +132,7 @@ because a model tends to approve its own family's mistakes:
 | R5 | `T1`/`T2`/`T3` + tools | needs a calculator, the clock, our docs or the web: the tool runs first, the router picks the tier | "what's 18% GST on ₹4,380?" |
 | R6 | `T2 → T3` | T2 or tool answer failed the check | — |
 | R7 | `T3` | hard, or high risk (risk is checked first) | "is ibuprofen safe with my BP meds?" |
-| R8 | `… → abstain` | T3's answer also failed the check | an unanswerable or ambiguous question |
+| R8 | `… → unverified` | T3's answer also failed the check: it is returned, flagged ([D-032](docs/10-decisions.md); abstain only if no answer exists) | an unanswerable or ambiguous question |
 | V1 | `OCR → text route` | image that is mostly text | receipt: "what's the total?" |
 | V2 | `T2 vision → T3 vision` | general image question | "what's in this photo?" |
 | V3 | `T3 vision` | risky or complex image | X-ray, dense chart |
@@ -144,7 +144,7 @@ Four rules hold on every route:
 - **Risk is checked before difficulty.** A trivial-looking high-risk question goes to T3.
 - **Uncertainty routes up, never down.**
 - **Escalation moves up one tier at a time.**
-- **Abstaining never returns a worse answer** than an earlier attempt.
+- **Escalation never returns a worse answer** than an earlier attempt.
 
 ## The tiers
 
@@ -189,7 +189,7 @@ them, the rest of the pipeline stays the same behind Protocol seams.
 | | Estimator | What happened |
 |---|---|---|
 | **V0** | Rules + nearest hand-written examples | **Used for risk and tool detection.** It does not pick the tier. |
-| **V1** | [Jev](https://typesafe.ai/blog), a hosted service that answers typed questions with probabilities | **Tested, not used.** On 900 SPROUT prompts it predicted worse than our router (AUC 0.55–0.68 vs 0.76–0.78) and was slower (190–460 ms median). Combining it with our router added at most 0.01 AUC. ([D-030](docs/10-decisions.md)) |
+| **V1** | Jev (TypeSafe), a hosted model that answers typed questions with probabilities | **Not built: no Jev API access.** Instead we tested a Jev-like open model, [laya](https://huggingface.co/convaiinnovations/laya), run locally on 900 SPROUT prompts. It predicted worse than our router (AUC 0.55–0.68 vs 0.76–0.78) and was slower (190–460 ms median). These are laya's numbers, not Jev's. ([D-033](docs/10-decisions.md)) |
 | **V2** | Frozen sentence encoder + LightGBM heads, trained on SPROUT outcomes | **Runs in the demo and the benchmark** (router v6, ~30 ms). |
 | V3 | A routing policy learned from feedback | Not built. |
 
@@ -211,7 +211,7 @@ only from SPROUT's real outcomes: whether each model's stored answer was judged 
 - **Runtime pipeline** (`src/neuroroute/`): every route in the diagram above.
   - **Risk and tools:** risk and tool detection, prefetched tools (calculator, clock,
     doc_search over `docs/`, web_search), and native tool calling at T2/T3.
-  - **Confidence:** a cross-family verifier at every tier, escalation, abstain, and T0 cache
+  - **Confidence:** a cross-family verifier at every tier, escalation, unverified flagging, and T0 cache
     and templates.
   - **Media:** ingest for images (OCR or vision), video (keyframes + speech-to-text) and
     audio.
@@ -311,10 +311,51 @@ effects of the real pipeline:
 Runs: `runs/bench-heldout64-20261205T143102Z`; analysis scripts are in its `analysis/`
 folder.
 
+### Second re-tune, tested on unseen prompts ([D-032](docs/10-decisions.md))
+
+**The changes, now the default:**
+- When the verifier fails GPT-4o's answer, there is no higher tier. The answer is now
+  returned with status `unverified` instead of abstaining. Those answers averaged 0.37 with
+  the judge, not 0.
+- Tool calling is offered only when a tool is predicted. A bug had offered it on every
+  T2/T3 request.
+- The GPT-4o-mini threshold moved from 0.95 to 0.94, chosen on 99 live-graded prompts.
+
+**How it was checked before spending.** A simulation on cached live answers predicted
+−0.016 quality vs GPT-4o (95 % interval −0.039 to +0.007) at 0.73× cost, on 135 prompts not
+used for tuning.
+
+**Live test: 200 prompts never used for tuning.**
+- OpenRouter's new-account rate limit and then the account's credit limit broke 33 of the
+  NeuroRoute requests. All 33 had been routed to GPT-4o.
+- On the other 167:
+
+| System | Quality | Δ vs GPT-4o [95 % CI] | Pass rate | Cost / 1k | p50 / p95 latency |
+|---|---|---|---|---|---|
+| Always GPT-4o (T3) | 0.739 | — | 71.3 % | $4.30 | 2.8 s / 6.4 s |
+| NeuroRoute, D-032 | 0.712 | −0.027 [−0.070, +0.018] | 65.9 % | $4.05 | 4.9 s / 10.6 s |
+
+- **Quality:** the gap shrank from −0.091 to −0.027, and its CI now includes 0. This run
+  cannot show that NeuroRoute matches GPT-4o; it also cannot rule it out.
+- **Cost:** 0.94×, not the predicted 0.73×. Inside the pipeline a GPT-4o answer costs
+  1.39× a plain one: the prompt carries tool definitions and prefetched tool output (median
+  646 input tokens), 10 % of requests make a second call for a tool round trip, and the
+  verifier adds about $0.0005. The simulation priced plain answers only.
+- **Latency:** still worse than GPT-4o. GPT-4o-mini is not faster per token than GPT-4o on
+  OpenRouter (71 vs 84 tokens/s), and the verifier adds a call.
+- **The excluded 33** would most likely land near GPT-4o's quality, since both answer with
+  GPT-4o, and raise the cost ratio further.
+
+**So the claim is still not met.** Quality is close, but the cost saving is small and
+latency is worse.
+
+Runs: `runs/bench-d032-test200-20261205T223553Z`, `runs/bench-d032-rerun109-20261205T223923Z`;
+the split, simulation and analysis scripts are in `runs/d032-tuning/`.
+
 **What we would change next.** None of these has been tested yet.
-- Return GPT-4o's answer with a low-confidence flag instead of abstaining when nothing is
-  above it.
-- Offer tool calling only when a tool is actually predicted.
+- Cut the GPT-4o prompt overhead: send tool definitions only for the predicted tools, and
+  trim prefetched output.
+- Skip the verifier call at T3 when its verdict cannot change the answer.
 - Retrain the router heads on labels from the live judge.
 
 ### Router alone, offline (5,526 eval prompts)

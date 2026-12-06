@@ -38,6 +38,7 @@ def finish(
     verdict: ComplexityVerdict | None,
     choice: TierChoice | None,
     signals: Signals | None = None,
+    alert: str | None = None,
 ) -> tuple[Response, Trace]:
     estimated = any(
         s.meta.get("latency_source") == LatencySource.ESTIMATED.value for s in ctx.spans
@@ -67,6 +68,7 @@ def finish(
             for a in attempts
             if a.confidence.verdict is not None
         ],
+        alert=alert,
         mode=ctx.mode,
         latency_estimated=estimated,
         replay_tokens_capped=sum(

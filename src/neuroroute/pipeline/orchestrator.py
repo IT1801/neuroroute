@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from neuroroute.core.budget import escalate_budget, start_at
+from neuroroute.core.config import AlertsConfig
 from neuroroute.core.context import Context
 from neuroroute.core.contracts.decision import Attempt
 from neuroroute.core.contracts.enums import Risk, SpanKind, Status, Tier
@@ -52,6 +53,19 @@ from neuroroute.providers.models.base import ModelClient
 
 log = get_logger(__name__)
 FINAL_MODEL_NONE = "none"  # Response.final_model of an ERROR response
+
+
+def _alert(best: Attempt, alerts: AlertsConfig) -> str | None:
+    """D-034: the user-facing alert when the returned answer did not pass verification."""
+    if best.confidence.passed:
+        return None
+    if not best.draft.text.strip():
+        return alerts.no_answer
+    v = best.confidence.verdict
+    reason = (v.reason if v is not None else best.confidence.reason).strip().rstrip(".")
+    return (
+        alerts.low_confidence.format(reason=reason) if reason else alerts.low_confidence_no_reason
+    )
 
 
 class SignalsExtractor(Protocol):
@@ -305,6 +319,10 @@ class Orchestrator:
 
         best = best_of(attempts)
         status = decision.status or Status.ERROR
+        if status is Status.UNVERIFIED and not best.draft.text.strip():
+            # D-032: "unverified" means an answer is returned. With no answer at all (every
+            # generation failed) it is a hard failure, so it abstains as before (D-010).
+            status = Status.LOW_CONFIDENCE
         risk = verdict.risk.value.value if verdict.risk else None
         await self._maybe_cache(request, best, status, [a.tier.name for a in attempts], risk, ctx)
         return finish(
@@ -322,6 +340,7 @@ class Orchestrator:
             verdict=verdict,
             choice=choice,
             signals=signals,
+            alert=_alert(best, cfg.tiers.alerts),
         )
 
     async def _maybe_cache(

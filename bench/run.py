@@ -286,6 +286,13 @@ async def amain(args: argparse.Namespace) -> None:
     mode = Mode(args.mode)
     policies = ALL_POLICIES if args.systems == "all" else args.systems.split(",")
     items = load_items(cfg, models)
+    if args.exclude:
+        # Prompts used for tuning (D-032): a JSON list of item ids, or {"exclude": [...]}.
+        raw = json.loads(args.exclude.read_text())
+        drop = set(raw["exclude"] if isinstance(raw, dict) else raw)
+        n_before = len(items)
+        items = [it for it in items if it.id not in drop]
+        print(f"excluded {n_before - len(items)} of {n_before} sampled prompts ({args.exclude})")
     if args.offset:
         items = items[args.offset :]  # held-out slice of the same seeded sample (D-026)
     if args.limit:
@@ -352,6 +359,12 @@ def main() -> None:
     ap.add_argument("--pipeline", default=None, help="override pipeline.factory (module:function)")
     ap.add_argument("--limit", type=int, default=None, help="first N sampled prompts (pilot)")
     ap.add_argument("--offset", type=int, default=0, help="skip the first N sampled prompts")
+    ap.add_argument(
+        "--exclude",
+        type=Path,
+        default=None,
+        help="JSON list of item ids to skip (e.g. the tuning split, D-032)",
+    )
     ap.add_argument("--name", default=None, help="run name (default: bench.run_name)")
     ap.add_argument("--dry-run", action="store_true", help="live: print the cost estimate, exit")
     ap.add_argument("--no-charts", action="store_true")

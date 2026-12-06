@@ -816,6 +816,7 @@ code,
 .st-low_confidence {
   color: var(--status-critical);
 }
+.st-unverified,
 .st-escalation_limit,
 .st-budget_exhausted,
 .st-no_improvement {
@@ -1666,4 +1667,16 @@ code,
 .qb-chip:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+/* D-034: low-confidence alert above an answer that failed verification */
+.qb-alert {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--status-warning);
+  border-left-width: 4px;
+  background: color-mix(in srgb, var(--status-warning) 14%, transparent);
+  font-weight: 600;
+  line-height: 1.4;
 }

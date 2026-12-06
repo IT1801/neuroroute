@@ -802,6 +802,10 @@ in the API, passcode-gated live mode, the replay extract.
 
 ## D-030 — Jev (V1) tested as the router and not adopted; V2 runs directly (resolves Q-002)
 
+> **Corrected by [D-033](#d-033--correction-to-d-030-jev-was-never-accessed-the-tested-models-were-local-stand-ins):**
+> Jev was never accessed. The numbers below are from **laya**, an open-source Jev-like
+> model run locally, not from Jev. The text below is left as originally written.
+
 **Status:** recorded 2026-12-06 (user decision to record it). The test ran 2026-11-29.
 
 **What was tested.** `training/jev_eval.py` asked Jev the two routing questions
@@ -852,6 +856,108 @@ design that was tested.
 **Known gap.** `docs/` is in the image (the `doc_search` tool reads it), so a docs-only push
 leaves the deployed `doc_search` corpus stale until the next code push or a manual run.
 
+## D-032 — No abstention at the top tier, tools offered only when predicted, b = 0.94 (amends D-010, D-024, D-026)
+
+**Status:** accepted 2026-12-06 (user decisions). Live-tested the same day.
+
+**Why.** The D-026 held-out run lost mostly to two pipeline effects, not routing: 17 % of
+requests abstained (scored 0) when the verifier failed GPT-4o's answer, and tool round trips
+raised GPT-4o's cost. Cached live data showed GPT-4o's failed answers still average 0.374,
+and that a verifier FAIL on a T2 answer does mark a bad answer (0.31 vs 0.71 for PASS), so
+T2 → T3 escalation is worth keeping.
+
+**Decision.**
+- `tiers.yaml top_tier_fail: flag`: FAIL at T3 returns T3's answer with the new status
+  `unverified` (graded by the benchmark, never cached, shown as a warning in the UI and
+  CLI). With no answer at all (every generation failed) it is still an abstention
+  (`low_confidence`). `abstain` restores D-010.
+- `tiers.T*.tools.offer_only_when_predicted: true`. A bug had offered native tool calling
+  on every T2/T3 request (the check used the whole catalogue, not the prediction).
+- Router knob: a = 0.99 (user kept T1), b = 0.94: the cheapest b whose quality on a
+  99-prompt calibration split of the live-graded 236 was within 0.02 of always-GPT-4o.
+- Bench: `--exclude ids.json`; a pipeline request that hit an HTTP 429 is re-run after
+  `live.rate_limit_wait_s`, at most `live.max_retries` times.
+
+**Checked before spending.** Simulation on cached live answers (plain answers per tier,
+verifier verdicts from the spans), with the tuning procedure cross-validated: on the 135
+held-out live-graded prompts it predicted Δ −0.016 vs always-GPT-4o (95 % interval −0.039 to
++0.007) at 0.73× cost.
+
+**Live result** (200 prompts never used for tuning; 33 lost to OpenRouter's new-account rate
+limit and then the account's credit limit, all routed to GPT-4o; 167 scored):
+quality 0.712 vs 0.739, Δ −0.027 [95 % CI −0.070, +0.018]; cost 0.94×; p50/p95 4.9/10.6 s vs
+2.8/6.4 s. Quality matched the prediction; cost did not, because the simulation priced
+plain answers. In the pipeline a GPT-4o answer costs 1.39× a plain one (tool definitions
+and prefetched output in the prompt, 10 % second calls, the verifier). Spend: $0.93.
+
+**Consequence.** The headline claim is still not met: quality is statistically
+indistinguishable from GPT-4o on this sample, but the saving is 6 % and latency is worse.
+Next candidates (untested): send only the predicted tools' definitions, trim prefetched
+output, skip the T3 verifier when it cannot change the answer.
+
+## D-033 — Correction to D-030: Jev was never accessed; the tested models were local stand-ins
+
+**Status:** recorded 2026-12-06. Corrects D-030 and the Q-002 note. Found when the user
+pointed out the project never had Jev API access; the run logs confirm it.
+
+**What D-030 got wrong.** It says "asked Jev" and that Q-002 was resolved because access was
+obtained. Neither is true. `training/jev_eval.py` has three backends (`jev`, `laya`,
+`startlux`); the hosted `jev` backend was never run. The two real runs:
+
+| Run | Model that actually answered | Where |
+|---|---|---|
+| `runs/laya-eval-20261129T183055Z` (the run D-030 cites) | **laya 0.5.7** (Convai Innovations, Apache-2.0, `convaiinnovations/laya`), an open-source "System 1" decision model with calibrated probabilities, i.e. Jev-like | in-process on the laptop (MPS), 0 tokens billed |
+| `runs/startlux-eval-20261129T211206Z` | **startlux-4b-instant** (4-bit MLX), served by `startlux-decide` | local server, `127.0.0.1:8090` |
+
+**Corrected results** (eval split, 300 prompts; AUC for small_suffices / medium_suffices):
+
+| System | AUC small | AUC medium | Latency per call |
+|---|---|---|---|
+| Our router at the time | 0.778 | 0.762 | ~30 ms |
+| laya, best context level (`profiles`) | 0.684 | 0.669 | p50 462 ms, p95 932 ms |
+| laya, other levels | 0.625–0.651 | 0.546–0.566 | p50 191–292 ms |
+| ours + laya (logistic), best | 0.789 | 0.765 | both |
+| startlux (`profiles`) | 0.636 | 0.664 | p50 6.0 s, p95 14.3 s |
+| ours + startlux (logistic) | 0.809 | 0.813 | both |
+
+D-030's "combining added at most +0.01 AUC" holds for laya only; with startlux the hybrid
+gained +0.03 / +0.05 AUC, at seconds of latency per request.
+
+**Decision.** Unchanged in substance, corrected in reason: V1 (Jev) is not built because
+there is **no Jev access**, the "no access" branch of docs/07 (V0 → V2). The laya and
+startlux runs are reported as tests of *Jev-like* open models, never as Jev results. The
+only TypeSafe offering reachable today is `typesafe/jev-router` on OpenRouter (checked
+2026-12-06): a complete router that picks a model and returns its answer, not the judgment
+model D-002 describes, so it cannot serve as V1. No claim is made about Jev's own accuracy.
+
+**Consequence.** Q-002 is answered "no access" rather than "resolved by testing". README's
+estimator table names laya. D-030 keeps its text with a pointer here (append, don't rewrite).
+
+## D-034 — The verifier always runs; an unverified answer is returned with a visible alert
+
+**Status:** accepted 2026-12-07 (user decisions). Amends D-032.
+
+**Context.** On the 200 D-032 live-test prompts, the router's own first answers cost 0.63×
+of always-GPT-4o, but the full pipeline cost 0.82×: tool-round extra calls 11 %, the verifier
+on GPT-4o answers 6 %, on lower tiers 4 %, escalations 3 % (`runs/jev-200/`). Skipping the
+verifier on GPT-4o answers was proposed (D-032 returns them either way). Rejected: the
+verifier is necessary. Evidence: of the 16 answers it failed at T3, the independent judge
+scored 12 wrong (mean 0.24 vs 0.76 for verified answers).
+
+**Decision.**
+- The verifier runs on every answer, every tier, as before. No verifier skipping.
+- An answer whose final check did not pass is still returned (D-032 `flag` unchanged), but
+  `Response.alert` now carries a visible warning with the verifier's reason, at any tier:
+  "⚠ Low confidence: an independent model checked this answer and could not confirm it.
+  Reason: …". No answer at all → a "⚠ No answer" alert. Text in tiers.yaml `alerts`.
+- The UI shows the alert as a banner above the answer; "What happened" still shows every
+  draft. The CLI prints it above the answer. The answer cache already stores only PASSed
+  answers, so nothing unverified is ever reused.
+
+**Consequence.** Benchmark scores are unchanged (the same answers are returned). The cost
+gap to the router's own 0.63× stays; the remaining candidate is removing tool-round extra
+calls (untested, needs a live run).
+
 ---
 
 # Open questions
@@ -877,8 +983,10 @@ judge. Constraints:
 
 ## Q-002 — Jev access **(blocker for V1)**
 
-> **2026-12-06:** resolved by D-030. Access was obtained, Jev was tested as the router
-> and lost to the trained router, so V1 is not used.
+> **2026-12-06 (corrected by D-033):** answered "no access". Jev API access was never
+> obtained, so V1 is not built (V0 → V2). A Jev-like open model, laya, was tested locally
+> as a stand-in and predicted worse than the trained router. (An earlier note here said
+> access was obtained; that was wrong.)
 
 Early access with a waitlist. Who has applied? When?
 

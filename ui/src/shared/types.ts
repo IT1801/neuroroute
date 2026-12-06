@@ -63,6 +63,7 @@ export interface RequestStart {
 export type FinalStatus =
   | "ok"
   | "low_confidence"
+  | "unverified"
   | "escalation_limit"
   | "budget_exhausted"
   | "no_improvement";

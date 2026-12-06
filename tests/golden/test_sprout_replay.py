@@ -38,8 +38,9 @@ CASES = [
         [Tier.T1, Tier.T2],
         Status.OK,
     ),
-    # Router: P(T1)=0.58, P(T2)=0.83 < 0.85 -> T3; gpt-4o scored 0.4 -> FAIL -> abstain.
-    ("Compose a list of 18 words that start with 'dis'\n", [Tier.T3], Status.LOW_CONFIDENCE),
+    # Router: P(T1)=0.58, P(T2)=0.83 < 0.94 -> T3; gpt-4o scored 0.4 -> FAIL -> returned
+    # unverified (D-032; was an abstention under D-010).
+    ("Compose a list of 18 words that start with 'dis'\n", [Tier.T3], Status.UNVERIFIED),
 ]
 
 
@@ -65,7 +66,7 @@ async def test_replay_routes_end_to_end(tmp_path: Path) -> None:
     assert st.cfg.thresholds.planner.router_knob is not None
     assert (st.cfg.thresholds.planner.router_knob.a, st.cfg.thresholds.planner.router_knob.b) == (
         0.99,
-        0.95,  # D-026 override (was 0.85 from the router report)
+        0.94,  # D-032 override (D-026 had 0.95; 0.85 from the router report)
     )
     rt = await build_runtime(
         RunMode.REPLAY,
@@ -92,7 +93,7 @@ async def test_replay_routes_end_to_end(tmp_path: Path) -> None:
     lines = [json.loads(x) for x in (tmp_path / "runs/live/spans.jsonl").read_text().splitlines()]
     traces = [x for x in lines if "tier_path" in x]
     assert [t["tier_path"] for t in traces] == [["T1"], ["T1", "T2"], ["T3"], []]
-    assert [t["final_status"] for t in traces] == ["ok", "ok", "low_confidence", "error"]
+    assert [t["final_status"] for t in traces] == ["ok", "ok", "unverified", "error"]
     assert sum(1 for x in lines if x.get("type") == "request") == 4
     nodes = {x["meta"]["node"] for x in lines if "span_id" in x}
     assert {"small", "medium", "large", "verifier", "confidence", "escalation"} <= nodes

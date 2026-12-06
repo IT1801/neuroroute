@@ -258,9 +258,15 @@ and are not used by this runtime. Numeric values in the YAML were approved by th
 | tiers.yaml | `tiers.T*.budget.{max_ms,max_usd,max_tokens}` | per-tier ceilings; escalation lifts the ceilings to the new tier's values (cumulative, never summed) |
 | tiers.yaml | `enforce_latency_budget` | when false, latency budgets are reported, not enforced |
 | tiers.yaml | `prompts.carry_forward`, `carry_forward_block` | an escalated attempt sees the failed answer and the verifier's reason |
+| tiers.yaml | `top_tier_fail` | FAIL at T3: `flag` returns T3's answer as status `unverified` (D-032, default); `abstain` is the D-010 behaviour (`low_confidence`) |
+| tiers.yaml | `alerts.{low_confidence,low_confidence_no_reason,no_answer}` | text of `Response.alert` when the returned answer did not pass its final verifier check, at any tier (D-034); `{reason}` = the verifier's reason |
+| tiers.yaml | `tiers.T*.tools.offer_only_when_predicted` | offer native tool calling only when the estimator predicted a tool (D-032); otherwise the model answers in one call |
 
-Escalation: FAIL → one tier up (T1→T2→T3); FAIL at T3 → abstain (`low_confidence`) with
-T3's answer and every verifier reason. `best_of(history)` ranks PASS over FAIL, a real
+Escalation: FAIL → one tier up (T1→T2→T3); FAIL at T3 → with `top_tier_fail: flag`
+(D-032) T3's answer is returned with status `unverified` and every verifier reason; with
+`abstain`, the same answer comes back as an abstention (`low_confidence`). `best_of(history)` ranks PASS over FAIL, a real
 answer over a failed generation, then higher tier, so escalation never returns a worse
-answer. In REPLAY mode the verifier is the labelled stand-in (`meta.stand_in=true`,
+answer. Whenever the returned answer did not pass its final check (any tier, either
+`top_tier_fail` mode), `Response.alert` carries a low-confidence warning with the
+verifier's reason, shown above the answer in the UI and CLI (D-034). In REPLAY mode the verifier is the labelled stand-in (`meta.stand_in=true`,
 verifier_model `replay-stand-in:sprout-judge-score`).

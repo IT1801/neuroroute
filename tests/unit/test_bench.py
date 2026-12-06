@@ -462,3 +462,20 @@ async def test_pipeline_gets_the_run_dir_for_its_spans(
     env = RunEnv(cfg, models, Mode.REPLAY)
     await run_policies(items, ["neuroroute", "neuroroute_no_escalation"], env, factory, tmp_path)
     assert seen == [tmp_path, tmp_path]
+
+
+def test_rate_limited_request_is_detected_from_its_spans() -> None:
+    # D-032: bench re-runs a pipeline request whose spans show a provider 429.
+    from types import SimpleNamespace
+
+    from bench.pipeline import _hit_rate_limit
+
+    hit = SimpleNamespace(
+        spans=[
+            SimpleNamespace(error=None),
+            SimpleNamespace(error="RateLimitError: openrouter 429: rate limit exceeded"),
+        ]
+    )
+    clean = SimpleNamespace(spans=[SimpleNamespace(error="ProviderError: openrouter 500")])
+    assert _hit_rate_limit(hit) and not _hit_rate_limit(clean)
+    assert not _hit_rate_limit(object())  # a context without spans
