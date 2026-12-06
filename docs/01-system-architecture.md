@@ -21,7 +21,7 @@ module with one public entry point.
                                          │ Signals
                         ┌────────────────▼─────────────────────────┐
                         │  3. COMPLEXITY ESTIMATOR                 │
-                        │     V0 heuristic │ V1 Jev │ V2 own heads │
+                        │     V0 heuristic │ V2 Jev │ V1 own heads │
                         └────────────────┬─────────────────────────┘
                                          │ ComplexityVerdict
                         ┌────────────────▼─────────────────────────┐
@@ -66,14 +66,14 @@ Full type definitions live in [09 — Data Contracts](09-data-contracts.md). The
 |---|---|---|---|
 | 1 Ingest | raw HTTP body | `Request` | < 2 ms |
 | 2 Signals | `Request` | `Signals` | < 5 ms |
-| 3 Estimator | `Request`, `Signals` | `ComplexityVerdict` | V0 < 1 ms · V1 70–500 ms · V2 < 15 ms |
+| 3 Estimator | `Request`, `Signals` | `ComplexityVerdict` | V0 < 1 ms · V2 70–500 ms · V1 < 15 ms |
 | 4 Planner | `ComplexityVerdict` | `ExecutionPlan`, `Budget` | < 1 ms |
 | 5 Executor | `ExecutionPlan`, `Budget` | `Draft`, `list[Span]` | tier-dependent |
 | 6 Confidence | `Draft`, `Spans`, `Verdict` | `ConfidenceReport` | < 10 ms (no extra model call at T0–T2) |
 | 7 Escalation | `ConfidenceReport`, `Budget` | `Response` or re-plan | < 1 ms |
 
 **The estimator's latency is the central architectural risk.** The brief's easy-tier budget
-is 120 ms end to end. V1 (Jev) is a network call that TypeSafe's own blog puts at
+is 120 ms end to end. V2 (Jev) is a network call that TypeSafe's own blog puts at
 70–500 ms. At the top of that range the router alone is 4× the whole budget. Three
 mitigations, all in the design rather than bolted on:
 
@@ -86,7 +86,7 @@ mitigations, all in the design rather than bolted on:
    save the estimator's latency on the common path.
 3. **Measure before committing.** Milestone V1-M0 in [07](07-version-plan.md) is a
    latency probe against the real Jev API. If measured p95 exceeds ~60 ms we route the
-   easy tier around V1 permanently and keep V1 only for T2/T3 decisions, where a 500 ms
+   easy tier around V2 permanently and keep V2 only for T2/T3 decisions, where a 500 ms
    router is affordable against a 2.5 s budget.
 
 ## Component inventory
@@ -117,8 +117,8 @@ the demo: `calculator`, `clock`, `web_search`, `doc_search`, `http_get`.
 
 ### Judgment nodes
 
-The complexity estimator (stage 3) and the confidence scorer (stage 6). V1 makes the
-estimator a hosted model call; V2 makes it a local neural forward pass. Either way it is a
+The complexity estimator (stage 3) and the confidence scorer (stage 6). V2 makes the
+estimator a hosted model call; V1 makes it a local neural forward pass. Either way it is a
 real computational component, not an if-statement.
 
 ### Modality nodes
@@ -287,8 +287,8 @@ neuroRoute/
 │   ├── estimator/
 │   │   ├── base.py             ComplexityEstimator protocol
 │   │   ├── heuristic.py        V0
-│   │   ├── jev.py              V1
-│   │   ├── trained.py          V2
+│   │   ├── jev.py              V2
+│   │   ├── trained.py          V1
 │   │   └── calibration.py      temperature / isotonic fitting
 │   ├── planner/
 │   │   ├── tiers.py            tier definitions, loaded from config
@@ -322,7 +322,7 @@ neuroRoute/
 │   ├── baselines/              B0 always-large … B3 oracle
 │   ├── run.py                  harness entry point
 │   └── report.py              tables + charts
-├── training/                   V2 only
+├── training/                   V1 only
 │   ├── prepare.py              logs → labelled dataset
 │   ├── train_heads.py
 │   └── evaluate.py
@@ -338,7 +338,7 @@ neuroRoute/
 ```
 
 Rationale for the shape: **every stage is its own package with a `base.py` protocol**, so
-V1 and V2 of the estimator are two files behind one interface and selectable by config.
+V2 and V1 of the estimator are two files behind one interface and selectable by config.
 The same applies to models and tools. Nothing in `planner/` imports from `estimator/jev.py`
 — it imports the protocol. See [06 — Coding Patterns](06-coding-patterns.md).
 

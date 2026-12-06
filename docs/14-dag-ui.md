@@ -73,7 +73,7 @@ tool to finish.
 ## Tab 2: Training
 
 Nodes follow `training/*.py`: SPROUT → prepare_sprout → clean → embed / features →
-tune_lgbm, tune_seeds → train_tier, train_lgbm → artifacts, onnx_router → Estimator V2,
+tune_lgbm, tune_seeds → train_tier, train_lgbm → artifacts, onnx_router → Estimator V1,
 plus jev_eval (with the Jev API) and live_check.
 
 All numbers are real. The server reads `runs/*/report.json` and `artifacts/manifest.json`

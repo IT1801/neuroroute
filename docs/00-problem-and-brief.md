@@ -89,7 +89,7 @@ Three things follow from that shape, and they drive a lot of our design:
 Stated so we don't drift:
 
 - Not building a general agent framework. The plan DAG is small and bounded by design.
-- Not training a foundation model. V2 trains small heads on top of a frozen encoder.
+- Not training a foundation model. V1 trains small heads on top of a frozen encoder.
 - Not maintaining a vector database. Document search, if used, is a tool backed by
   whatever index is cheapest to stand up.
 - Not optimizing for production hardening (auth, multi-tenancy, rate limits) beyond what a

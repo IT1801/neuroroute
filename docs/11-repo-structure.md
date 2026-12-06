@@ -96,8 +96,8 @@ neuroRoute/
 │   │   ├── estimator/
 │   │   │   ├── base.py              ComplexityEstimator protocol
 │   │   │   ├── heuristic.py         V0
-│   │   │   ├── jev.py               V1
-│   │   │   ├── trained.py           V2
+│   │   │   ├── jev.py               V2
+│   │   │   ├── trained.py           V1
 │   │   │   ├── shadow.py            run two, serve one, log both
 │   │   │   └── calibration.py
 │   │   ├── planner/
@@ -146,7 +146,7 @@ neuroRoute/
 │   │   └── redaction.py             PII scrub before persist
 │   │
 │   └── artifacts/
-│       ├── loader.py                load pinned V2 head versions
+│       ├── loader.py                load pinned V1 head versions
 │       └── manifest.py              artifact version resolution
 │
 ├── config/                          ── LAYERED, NO SECRETS ──
@@ -156,12 +156,12 @@ neuroRoute/
 │   │   ├── tools.yaml               enablement, timeouts, prefetch-safe flags
 │   │   ├── thresholds.yaml          confidence thresholds per risk level
 │   │   ├── fusion.yaml              signal weights
-│   │   ├── jev_questions.yaml       V1 criteria strings
+│   │   ├── jev_questions.yaml       V2 criteria strings
 │   │   └── lexicon.yaml             risk keyword lists per domain
 │   └── environments/
 │       ├── dev.yaml   staging.yaml   prod.yaml   bench.yaml
 │
-├── artifacts/                       trained V2 heads — binaries gitignored,
+├── artifacts/                       trained V1 heads — binaries gitignored,
 │   ├── manifest.json                manifest committed
 │   └── heads/
 │
@@ -252,19 +252,19 @@ controller, the controller needs to know how to re-plan and re-execute, and the 
 become mutually recursive. One orchestrator calls stages in order and owns the retry loop;
 stages stay independently testable.
 
-### `estimator/shadow.py` — the production answer to the V1/V2 swap
+### `estimator/shadow.py` — the production answer to the V2/V1 swap
 
 `ShadowEstimator` wraps two estimators: serves one verdict, runs both, logs the pair. Flip
 `flags.estimator_primary` to promote the challenger.
 
-This is how V2 actually gets deployed safely, and it generates the V1-vs-V2 comparison data
-([02](02-complexity-estimator.md#v1-vs-v2--the-comparison-the-report-needs)) from real
+This is how V1 actually gets deployed safely, and it generates the V2-vs-V2 comparison data
+([02](02-complexity-estimator.md#v2-vs-v1--the-comparison-the-report-needs)) from real
 traffic rather than a separate experiment. In a hackathon it is also the cheapest way to
-collect distillation labels while V1 serves.
+collect distillation labels while V2 serves.
 
 ### `telemetry/redaction.py` — a real gap in the current design
 
-Traces store full request text, and the same traces are V2's training data. In production
+Traces store full request text, and the same traces are V1's training data. In production
 that means user prompts land in object storage and then in a model's training set.
 
 Needed:
@@ -289,7 +289,7 @@ that a fixed pipeline does not.
 
 ### `artifacts/` with a committed manifest and gitignored binaries
 
-V2's trained heads are versioned binary artifacts. Production must load a *pinned* version,
+V1's trained heads are versioned binary artifacts. Production must load a *pinned* version,
 not "whatever is on disk," or a rollback becomes impossible and a trace cannot be
 attributed to the model that produced it. `manifest.json` records version, training run id,
 dataset split hash, and ECE per head.
@@ -329,7 +329,7 @@ Within that: `core/contracts/`, `core/context.py`, `core/budget.py`,
 `providers/cassette/`, and the seven stage directories. Flat files inside each stage —
 don't create `confidence/fusion/` as a package for one weighted implementation.
 
-### Wave 2 — when the thing works (V1/V2)
+### Wave 2 — when the thing works (V2/V1)
 
 ```
 pipeline/estimator/{jev,trained,shadow}.py

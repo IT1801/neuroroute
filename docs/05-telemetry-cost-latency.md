@@ -184,7 +184,7 @@ Before any benchmark number is quoted, verify:
 
 - [ ] Every model call is inside a span
 - [ ] Every tool call is inside a span
-- [ ] The estimator call is inside a span (V1's network latency must be visible)
+- [ ] The estimator call is inside a span (V2's network latency must be visible)
 - [ ] Failed and retried calls emit spans
 - [ ] Speculative work that was discarded still emits spans — we paid for it
 - [ ] Prices in `models.yaml` were read from live pricing pages, with the date recorded
@@ -195,7 +195,7 @@ The fifth item is the subtle one. Speculative parallel execution
 ([01](01-system-architecture.md)) deliberately throws work away; if those spans go
 unrecorded, our cost numbers are understated and the claim is wrong.
 
-## Runtime config keys (Agent 1, V2 runtime)
+## Runtime config keys (Agent 1, V1 runtime)
 
 | File | Key | Meaning |
 |---|---|---|

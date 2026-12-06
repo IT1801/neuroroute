@@ -89,8 +89,8 @@ otherwise the hint becomes a safety bypass.
 
 ## Stage 2 — Signals
 
-Cheap local features. Also concatenated onto the V2 encoder embedding before the heads
-([02](02-complexity-estimator.md#v2a--shared-frozen-encoder-one-head-per-signal)).
+Cheap local features. Also concatenated onto the V1 encoder embedding before the heads
+([02](02-complexity-estimator.md#v1a--shared-frozen-encoder-one-head-per-signal--recommended)).
 
 ```python
 class Signals(BaseModel):
@@ -291,7 +291,7 @@ class Trace(BaseModel):
 ```
 
 `Trace` is the full replayable record. It serializes to one JSONL line and is the training
-input for V2 and for the learned confidence fuser — which is why it carries the config and
+input for V1 and for the learned confidence fuser — which is why it carries the config and
 git SHAs. A trace we cannot attribute to a configuration is not training data we can trust.
 
 ## Protocols
@@ -323,7 +323,7 @@ class TelemetrySink(Protocol):
 ```
 
 Each protocol has a contract test suite in `tests/contract/`. Every implementation must
-pass its suite — that is the mechanism that actually guarantees V0, V1 and V2 estimators
+pass its suite — that is the mechanism that actually guarantees V0, V2 and V1 estimators
 are interchangeable, rather than just claiming they are.
 
 ## Versioning these contracts

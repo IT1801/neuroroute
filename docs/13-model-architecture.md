@@ -63,7 +63,7 @@ we spend our 2,400 rows learning the routing task on top.
 Rung 4 becomes right at ~10,000 labelled rows. The honest path there: ship V1 with frozen
 heads, log real traffic, label it with oracle replay
 ([12](12-dataset-plan.md#4-oracle-labels-expensive-ground-truth--for-oracle_tier-only)),
-then fine-tune. That is V2 — earned by having the data, not assumed.
+then fine-tune. That is a later version of V1 — earned by having the data, not assumed.
 
 ---
 

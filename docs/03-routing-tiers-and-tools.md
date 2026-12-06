@@ -15,7 +15,7 @@ Stage 4 of the pipeline: turn a `ComplexityVerdict` into an `ExecutionPlan` DAG 
 The three latency targets from the brief are preserved exactly. T0 is an addition: in any
 realistic traffic mix a meaningful share of requests are repeats or greetings, and
 answering them without touching the estimator is both the cheapest win available and the
-mitigation for V1's router latency (see
+mitigation for V2's router latency (see
 [02](02-complexity-estimator.md#costs-and-the-latency-problem)).
 
 Tiers are defined in `neuroroute/config/tiers.yaml`, not in code. Changing a tier's node
@@ -47,7 +47,7 @@ timebox that is days of work removed from the critical path.
 **5. Tool results are better confidence signals.** A tool either returned a value or
 failed, verifiably. Retrieved passages give a similarity score that may be high while
 being irrelevant. The grounding signal in
-[04](04-confidence-and-escalation.md#signal-5-tool-grounding) is much stronger with tools.
+[04](04-confidence-and-escalation.md#signal-5--tool-grounding) is much stronger with tools.
 
 ### The honest cost of this choice
 
@@ -149,7 +149,7 @@ own output agrees with itself, so same-family verification measures almost nothi
 
 ## Tier selection
 
-Deliberately a readable decision table, not a learned policy, in V1 and V2. Reasons: it is
+Deliberately a readable decision table, not a learned policy, in V2 and V1. Reasons: it is
 auditable (we can explain every routing decision to a judge), it is debuggable, and the
 learned-policy version (V3) needs logged reward data that only exists after this runs.
 

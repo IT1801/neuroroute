@@ -3,7 +3,7 @@
 The brief's final deliverable is "measurable improvement over a fixed pipeline." This doc
 defines exactly what we measure, against what, and which charts go in the submission.
 
-**Build this at V0-M9, before V1.** A router we cannot evaluate is a router we are tuning
+**Build this at V0-M9, before V2.** A router we cannot evaluate is a router we are tuning
 by vibes.
 
 ## The four baselines
@@ -28,8 +28,8 @@ measured early rather than discovered at the end.
 
 ### B3 defines the ceiling
 
-The oracle also produces V2's training labels
-([02](02-complexity-estimator.md#source-2--outcome-labels-from-replay)) — one computation,
+The oracle also produces V1's training labels
+([02](02-complexity-estimator.md#source-2--outcome-labels-from-replay--the-better-signal)) — one computation,
 two uses. Where NeuroRoute sits between B2 and B3 is the honest statement of how good the
 router is.
 
@@ -150,7 +150,7 @@ configuration we cannot reconstruct is not defensible.
 **Confidence intervals, not point estimates.** n=300 with noisy judging means differences
 under a couple of points are noise. Bootstrap CIs on quality and cost; state them.
 
-**Held-out split discipline.** V2's training data must never include the final eval split.
+**Held-out split discipline.** V1's training data must never include the final eval split.
 Maintain `train` / `calibration` / `eval` splits from the very first dataset commit — not
 retroactively, when the temptation to peek is strongest.
 
@@ -185,7 +185,7 @@ runs/<timestamp>/
 **Per-bucket quality** — systems × buckets, so the high-risk column is visible.
 
 **Routing** — accuracy, under/over-routing, escalation rate/precision/recall per estimator
-version (V0/V1/V2).
+version (V0/V2/V1).
 
 ### The charts
 
@@ -209,7 +209,7 @@ Decided in advance, so we react to data rather than to panic:
 |---|---|---|
 | Quality < B0, cost much lower | Under-routing | Raise confidence thresholds; the safety net is too loose |
 | Quality ≈ B0, cost ≈ B0 | Over-routing | Estimator is defaulting high; check uncertainty-routes-up isn't firing constantly |
-| Doesn't beat B2 | **Estimator adds no value** | Check calibration first, then the criteria strings; consider jumping to V2 |
+| Doesn't beat B2 | **Estimator adds no value** | Check calibration first, then the criteria strings; consider jumping to V1 |
 | High escalation rate, low precision | Confidence check is noisy | Reweight fusion; add verifier at T2 |
 | Low escalation recall | **Safety net is failing** | Invest in confidence signals, not the estimator |
 | Far from B3 | Lots of headroom | Good news — the architecture works and the estimator is improvable |

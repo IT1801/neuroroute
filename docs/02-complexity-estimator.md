@@ -45,7 +45,7 @@ out of the estimator; the planner combines them.
 
 ---
 
-# V1 — Jev as the judgment layer
+# V2 — Jev as the judgment layer
 
 ## What Jev actually is
 
@@ -56,7 +56,7 @@ out of the estimator; the planner combines them.
 > autoregressive decoding, and it is trained with a method they call Reinforcement
 > Learning for Calibrated Decisions (RLCD).
 >
-> The "encoder + heads" design belongs to V2. V1 does not have an embedding step.
+> The "encoder + heads" design belongs to V1. V2 does not have an embedding step.
 
 This is a very good fit for our problem, and not by coincidence — "classify this input
 along several typed axes with calibrated confidence" is precisely the shape of a routing
@@ -98,7 +98,7 @@ JEV_QUESTIONS = {
 }
 ```
 
-Criteria strings are the entire prompt-engineering surface of V1. They live in
+Criteria strings are the entire prompt-engineering surface of V2. They live in
 `neuroroute/config/jev_questions.yaml`, not in code, so they can be tuned against the
 benchmark without a code change. Treat them as hyperparameters.
 
@@ -116,15 +116,15 @@ The price is excellent — routing cost is effectively noise against the model c
 saves. **The latency is the problem.** The brief's easy tier budget is 120 ms *total*. A
 70 ms router consumes 58% of it; a 500 ms router exceeds it fourfold.
 
-This is not a reason to drop V1. It is a reason to put the architecture around it, which
+This is not a reason to drop V2. It is a reason to put the architecture around it, which
 [01](01-system-architecture.md#stage-contracts) does:
 
 - **T0 skips the estimator** — cache hits and the cheap signal gate never call Jev
 - **Speculative parallel execution** on probably-easy requests — small model and Jev fire
   together; we eat one wasted cheap call to hide the router's latency
-- **V1-M0 measures it first** (see [07](07-version-plan.md)). If measured p95 > 60 ms, V1
+- **V1-M0 measures it first** (see [07](07-version-plan.md)). If measured p95 > 60 ms, V2
   is restricted to T2/T3 routing decisions, where 500 ms against a 2.5 s budget is fine,
-  and V0/V2 handle the fast path.
+  and V0/V1 handle the fast path.
 
 ## Evaluating Jev against our trained router (`training/jev_eval.py`)
 
@@ -148,13 +148,13 @@ ECE 0.065 across three routing tasks; a TF-IDF classifier trained on the same ta
 91.9 % but needed ~1K–10K labels to overtake Jev, and was badly calibrated before isotonic
 calibration. Jev latency in those logs: p50 611 ms, p95 689 ms.
 
-## Risks we are carrying with V1
+## Risks we are carrying with V2
 
 Be honest about these in the submission; judges respect a known risk more than a surprise.
 
 | Risk | Severity | Mitigation |
 |---|---|---|
-| Early access + waitlist — we may never get a key | **High** | `ComplexityEstimator` protocol means V0 and V2 are drop-in. No code path assumes Jev exists. Decide by V1-M0. |
+| Early access + waitlist — we may never get a key | **High** | `ComplexityEstimator` protocol means V0 and V1 are drop-in. No code path assumes Jev exists. Decide by V1-M0. |
 | Hosted, closed, no weights | Medium | Cassette record/replay (`cassettes/`) makes the demo and benchmarks reproducible offline |
 | Network dependency in the hot path | Medium | Timeout → V0 fallback, `degraded=True` on the trace |
 | Latency above our easy-tier budget | **High** | Three mitigations above |
@@ -169,12 +169,12 @@ only.
 
 ---
 
-# V2 — Our own trained estimator
+# V1 — Our own trained estimator
 
 Goal: remove the vendor dependency, get the estimator under 15 ms, and make per-call cost
 zero. This is where the encoder lives.
 
-## V2a — shared frozen encoder, one head per signal  *(recommended)*
+## V1a — shared frozen encoder, one head per signal  *(recommended)*
 
 ```
          request text
@@ -209,12 +209,12 @@ Why this shape:
   the weak one, we replace only it.
 - **The encoder stays frozen**, so we need far less data than fine-tuning would.
 
-## V2b — fully separate fine-tuned model per signal
+## V1b — fully separate fine-tuned model per signal
 
 This is the literal reading of "train separate models for each." Each signal gets its own
 fine-tuned transformer.
 
-| | V2a (shared frozen encoder) | V2b (separate fine-tuned models) |
+| | V1a (shared frozen encoder) | V1b (separate fine-tuned models) |
 |---|---|---|
 | Forward passes per request | 1 | 6 |
 | Latency | ~10 ms | ~60 ms, or ~15 ms batched on GPU |
@@ -223,23 +223,23 @@ fine-tuned transformer.
 | Peak accuracy | good | better, given enough data |
 | Memory | one encoder | six models |
 
-**Recommendation: build V2a; promote one head to V2b only if the benchmark says it is the
+**Recommendation: build V1a; promote one head to V1b only if the benchmark says it is the
 bottleneck.** The likely candidate is the risk head, because risk errors are the expensive
 ones — routing a critical medical question to the small model is the failure that loses the
 hackathon, and a dedicated fine-tune there may be worth 60 ms.
 
 Do not build six fine-tunes speculatively. With hackathon-scale data, six separate models
-will almost certainly *underperform* V2a through overfitting, while costing six times the
+will almost certainly *underperform* V1a through overfitting, while costing six times the
 training effort. Let the measurement decide.
 
 ## Where the training labels come from
 
-This is the part that makes V2 feasible, and it is why V1 is built first.
+This is the part that makes V1 feasible, and it is why V2 is built first.
 
-### Source 1 — distillation from V1
+### Source 1 — distillation from V2
 
-Every V1 request logs `(request, Signals, ComplexityVerdict)`. After a few thousand
-requests through V1 and the benchmark harness, that is a labelled dataset for free. Jev's
+Every V2 request logs `(request, Signals, ComplexityVerdict)`. After a few thousand
+requests through V2 and the benchmark harness, that is a labelled dataset for free. Jev's
 calibrated probabilities are **soft labels** — train the heads on the probability
 distribution with KL divergence, not on the argmax. Soft labels from a calibrated teacher
 carry far more information per example than hard labels, which is exactly what we need at
@@ -260,7 +260,7 @@ also gives us baseline B3 (oracle router) in [08](08-benchmark-plan.md) for free
 oracle is defined by exactly these labels.
 
 Outcome labels are expensive — N requests × 4 tiers of inference — so we compute them once
-over the benchmark set and cache them. Soft labels from V1 cover the long tail.
+over the benchmark set and cache them. Soft labels from V2 cover the long tail.
 
 ### Source 3 — targeted synthetic data
 
@@ -285,12 +285,12 @@ confidence-driven architecture whose confidences are uncalibrated is a system th
 justify any of its own decisions, and the reliability diagram is the chart that proves we
 aren't in that position. See [08](08-benchmark-plan.md#the-charts).
 
-## V1 vs V2 — the comparison the report needs
+## V2 vs V1 — the comparison the report needs
 
 Both estimators stay in the codebase permanently, selectable by config. The final
 submission should include this table, filled with measured numbers:
 
-| | V0 heuristic | V1 Jev | V2a trained |
+| | V0 heuristic | V2 Jev | V1a trained |
 |---|---|---|---|
 | Routing accuracy vs. oracle | | | |
 | ECE (difficulty) | | | |

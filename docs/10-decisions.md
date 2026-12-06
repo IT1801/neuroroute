@@ -39,8 +39,8 @@ embeddings. Per TypeSafe AI's published posts it is a "System One Model": unstru
 state in, typed values with calibrated probabilities out, via a parallel sampler, trained
 with RLCD. It deliberately does not generate strings.
 
-**Consequence:** V1 uses Jev *directly* as the stage-3 judgment layer — no embedding step,
-no head to train. The encoder-plus-heads design moved to V2. This makes the two versions
+**Consequence:** V2 uses Jev *directly* as the stage-3 judgment layer — no embedding step,
+no head to train. The encoder-plus-heads design moved to V1. This makes the two versions
 genuinely distinct architectures rather than two flavours of one, which strengthens the
 comparison in the submission.
 
@@ -82,7 +82,7 @@ recall is high, the threshold can drop — the safety net would then be doing th
 
 ---
 
-## D-005 — Hand-written tier table, not a learned policy, for V1/V2
+## D-005 — Hand-written tier table, not a learned policy, for V2/V1
 
 **Date:** 2026-11-28 · **Status:** Accepted
 
@@ -92,7 +92,7 @@ Tier selection is a readable decision table in config.
 in a presentation than marginal accuracy. A learned policy also needs logged reward data
 that only exists *after* this version runs.
 
-**Reversal condition:** V3, once sufficient traces exist and V2 is demo-ready.
+**Reversal condition:** V3, once sufficient traces exist and V1 is demo-ready.
 
 ---
 
@@ -103,19 +103,19 @@ that only exists *after* this version runs.
 Spans, cost table and JSONL sink are V0-M2, before any estimator work.
 
 **Why:** the headline claim is arithmetic over span data. Telemetry added late means the
-final numbers are reconstructions. It also means the traces that train V2 exist from the
+final numbers are reconstructions. It also means the traces that train V1 exist from the
 first request onward.
 
 ---
 
-## D-007 — Benchmark harness before V1
+## D-007 — Benchmark harness before V2
 
 **Date:** 2026-11-28 · **Status:** Accepted
 
 V0-M9 (harness + baselines B0–B3) completes before `JevEstimator` is written.
 
 **Why:** without a benchmark we cannot tell whether Jev improved routing or merely added
-latency — the central question of V1. More generally, any tuning done before the harness
+latency — the central question of V2. More generally, any tuning done before the harness
 exists is tuning by vibes.
 
 ---
@@ -132,7 +132,7 @@ discount the verifier signal's weight rather than pretend it works.
 
 ---
 
-## D-009 — V2a (shared frozen encoder + heads) before V2b (separate fine-tunes)
+## D-009 — V1a (shared frozen encoder + heads) before V1b (separate fine-tunes)
 
 **Date:** 2026-11-28 · **Status:** Accepted
 
@@ -140,13 +140,13 @@ Build one frozen encoder with six light heads. Promote a single head to a dedica
 fine-tune only if the benchmark shows it is the bottleneck.
 
 **Why:** at hackathon data scale, six separately fine-tuned models will likely *lose* to
-V2a through overfitting, at six times the training cost and six forward passes of latency.
+V1a through overfitting, at six times the training cost and six forward passes of latency.
 One pass, minutes to train, independently swappable and independently calibrated heads.
 
 **Reversal condition:** V2-M7's comparison table. The likely promotion candidate is the
 risk head, since risk errors are the expensive ones.
 
-Detail: [02](02-complexity-estimator.md#v2b--fully-separate-fine-tuned-model-per-signal)
+Detail: [02](02-complexity-estimator.md#v1b--fully-separate-fine-tuned-model-per-signal)
 
 ---
 
@@ -230,7 +230,7 @@ benchmark first so that we do not tune by vibes.
 
 **Why the deviation is acceptable:** the work lives entirely in `training/` (not shipped,
 nothing in `pipeline/` changes), and it is evaluated against SPROUT's own held-out split
-using real per-model outcomes, not against impressions. It de-risks V1's data and
+using real per-model outcomes, not against impressions. It de-risks V2's data and
 architecture questions early.
 
 **Guard rails:** SPROUT eval numbers are a *training diagnostic*, never a submission
@@ -800,7 +800,7 @@ in the API, passcode-gated live mode, the replay extract.
   inherit `.gitignore`, which ignores the router and replay data) and no longer writes the
   HF Space card.
 
-## D-030 — Jev (V1) tested as the router and not adopted; V2 runs directly (resolves Q-002)
+## D-030 — Jev (V2) tested as the router and not adopted; V1 runs directly (resolves Q-002)
 
 > **Corrected by [D-033](#d-033--correction-to-d-030-jev-was-never-accessed-the-tested-models-were-local-stand-ins):**
 > Jev was never accessed. The numbers below are from **laya**, an open-source Jev-like
@@ -824,10 +824,10 @@ scored exactly like our router's. Run: `runs/laya-eval-20261129T183055Z`.
 
 Jev's latency: p50 190–460 ms, p95 620–930 ms per call, against ~30 ms for our router.
 
-**Decision.** V1 is not used. The runtime goes from V0 (risk and tool detection) to V2 (the
+**Decision.** V2 is not used. The runtime goes from V0 (risk and tool detection) to V1 (the
 trained router) directly, the "no access / not useful" branch of docs/07. The hybrid's gain
 (at most +0.01 AUC) does not pay for an extra network call of several hundred ms on every
-request. V2 was trained on SPROUT outcome labels only, not on Jev soft labels.
+request. V1 was trained on SPROUT outcome labels only, not on Jev soft labels.
 
 **Consequence.** Q-002 is resolved. D-002 (how Jev would be used) stays as the record of the
 design that was tested.
@@ -923,12 +923,12 @@ obtained. Neither is true. `training/jev_eval.py` has three backends (`jev`, `la
 D-030's "combining added at most +0.01 AUC" holds for laya only; with startlux the hybrid
 gained +0.03 / +0.05 AUC, at seconds of latency per request.
 
-**Decision.** Unchanged in substance, corrected in reason: V1 (Jev) is not built because
-there is **no Jev access**, the "no access" branch of docs/07 (V0 → V2). The laya and
+**Decision.** Unchanged in substance, corrected in reason: V2 (Jev) is not built because
+there is **no Jev access**, the "no access" branch of docs/07 (V0 → V1). The laya and
 startlux runs are reported as tests of *Jev-like* open models, never as Jev results. The
 only TypeSafe offering reachable today is `typesafe/jev-router` on OpenRouter (checked
 2026-12-06): a complete router that picks a model and returns its answer, not the judgment
-model D-002 describes, so it cannot serve as V1. No claim is made about Jev's own accuracy.
+model D-002 describes, so it cannot serve as V2. No claim is made about Jev's own accuracy.
 
 **Consequence.** Q-002 is answered "no access" rather than "resolved by testing". README's
 estimator table names laya. D-030 keeps its text with a pointer here (append, don't rewrite).
@@ -958,6 +958,42 @@ scored 12 wrong (mean 0.24 vs 0.76 for verified answers).
 gap to the router's own 0.63× stays; the remaining candidate is removing tool-round extra
 calls (untested, needs a live run).
 
+## D-035 — Versions renumbered (V1 = trained router, V2 = Jev); real Jev tested, not used per request
+
+**Status:** accepted 2026-12-07 (user decisions). Resolves Q-002.
+
+**Renumbering.** The trained router (encoder + LightGBM heads) is **V1**; Jev is **V2**;
+the learned-policy stretch stays V3 in the docs and is dropped from the README table. All
+docs were renumbered (V1↔V2, V2a/V2b→V1a/V1b, link anchors to match); docs/12 and docs/13
+already used the new numbering and were left as they were. Milestone IDs (V0-M1, V1-M0,
+V2-M1, …) and code names (`trained-v2-lgbm`, `heuristic-v0`) keep their original form, so
+`V1-M0` is the Jev latency gate and `V2-M*` are trained-router milestones.
+
+**Jev access and setup.** TypeSafe key in `.env` (`JEV_API_KEY`), `JEV_BASE_URL =
+https://api.typesafe.ai/v1/systemone`, model `jev-latest` (released 2026-10-22). One call
+asks six questions (config/base/jev_router.yaml): difficulty (trivial…expert, phrased as
+"cheapest of our models that answers correctly"), risk, needs_fresh_data (none /
+current_time_or_date / live_web_info), needs_computation, needs_document_lookup,
+needs_verification, with our three tier models' measured SPROUT pass rates and prices in
+`state.routing_context`. Answers map to a route in pipeline order (risk first, D-003); the
+tier knobs (a, b) are chosen on calibration per cost budget (training/jev_router_eval.py).
+
+**Results** (scored on SPROUT's stored answers):
+
+| Run | Finding |
+|---|---|
+| Probe, 5 calls (`runs/jev-probe-20261206T185333Z`) | 4/5 intents right; hard competition math called "simple". First call 19.3 s (cold), then 295–411 ms |
+| 600 calibration + 600 eval prompts (`runs/jev-router-eval-20261206T191046Z`) | at ≈0.37× cost Jev ties our route classifier: −0.005 [−0.025, +0.017]; macro-F1 0.50 vs 0.63; intent routes 97.5 % vs 99.4 %; p50 283 ms, p95 333 ms |
+| The 200 D-032 live-test prompts (`runs/jev-200/`) | Jev best 0.765 (−0.013 vs GPT-4o) at 0.39×; deployed V1 router 0.777 (−0.000) at 0.69×; route classifier 0.770 at 0.27×; Jev tags 44 % of prompts (mostly math) as calculator; p50 267 ms, p95 489 ms |
+
+Total: 1,968,461 Jev input tokens (≈ $0.08 at TypeSafe's published $0.042 / M).
+
+**Decision.** V1 stays the router. Jev (V2) is not used per request: no measured gain in
+quality or cost, ~9× the latency (≈280 ms vs ≈30 ms). The calculator over-tagging is a
+criteria-wording issue and could be fixed, but would not change the latency verdict.
+Reversal condition: a Jev configuration that beats V1 at equal cost on the 200-prompt test
+set, or a use limited to requests where 280 ms is negligible (T3-bound, high-risk).
+
 ---
 
 # Open questions
@@ -981,18 +1017,21 @@ judge. Constraints:
 
 **Depends on:** which API keys the team actually has. Resolve first.
 
-## Q-002 — Jev access **(blocker for V1)**
+## Q-002 — Jev access **(blocker for V2)**
 
 > **2026-12-06 (corrected by D-033):** answered "no access". Jev API access was never
-> obtained, so V1 is not built (V0 → V2). A Jev-like open model, laya, was tested locally
+> obtained, so V2 is not built (V0 → V1). A Jev-like open model, laya, was tested locally
 > as a stand-in and predicted worse than the trained router. (An earlier note here said
 > access was obtained; that was wrong.)
+>
+> **2026-12-07: resolved (D-035).** A TypeSafe API key was obtained; `GET /v1/models` lists
+> `jev-latest` and `jev-preview`. Jev was tested as V2 on the real API.
 
 Early access with a waitlist. Who has applied? When?
 
-Until granted, V1 cannot start. V1-M0's latency probe needs real access.
+Until granted, V2 cannot start. V1-M0's latency probe needs real access.
 [07](07-version-plan.md#v1-m0-is-a-gate-not-a-task) lists the decision table for each
-possible outcome, including "no access granted" — in which case we go V0 → V2 directly and
+possible outcome, including "no access granted" — in which case we go V0 → V1 directly and
 document the vendor-access risk.
 
 ## Q-003 — Which modalities do we actually implement?
@@ -1017,7 +1056,7 @@ the tool interface makes that a drop-in change.
 
 ## Q-005 — Deadline and team split?
 
-Not in the brief PDF. Needed to decide whether V2 is realistic and whether V3 is worth
+Not in the brief PDF. Needed to decide whether V1 is realistic and whether V3 is worth
 mentioning. The milestone list in [07](07-version-plan.md) is ordered but not dated.
 
 Also: who owns which stage? The repo is structured so stages are independently buildable

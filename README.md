@@ -183,18 +183,19 @@ catches mistakes — so the engineering investment goes into confidence fusion.
 ## Estimator versions
 
 The estimator predicts, for each request, whether the small model (T1) or the mid-size model
-(T2) will answer well enough. Four versions were planned; only the estimator changes between
-them, the rest of the pipeline stays the same behind Protocol seams.
+(T2) will answer well enough. Only the estimator changes between versions; the rest of the
+pipeline stays the same behind Protocol seams.
 
 | | Estimator | What happened |
 |---|---|---|
 | **V0** | Rules + nearest hand-written examples | **Used for risk and tool detection.** It does not pick the tier. |
-| **V1** | Jev (TypeSafe), a hosted model that answers typed questions with probabilities | **Not built: no Jev API access.** Instead we tested a Jev-like open model, [laya](https://huggingface.co/convaiinnovations/laya), run locally on 900 SPROUT prompts. It predicted worse than our router (AUC 0.55–0.68 vs 0.76–0.78) and was slower (190–460 ms median). These are laya's numbers, not Jev's. ([D-033](docs/10-decisions.md)) |
-| **V2** | Frozen sentence encoder + LightGBM heads, trained on SPROUT outcomes | **Runs in the demo and the benchmark** (router v6, ~30 ms). |
-| V3 | A routing policy learned from feedback | Not built. |
+| **V1** | Our router: frozen sentence encoder + LightGBM heads, trained on SPROUT outcomes | **Runs in the demo and the benchmark** (router v6, ~30 ms). On the 200 held-out live-test prompts its first-tier choices matched always-GPT-4o's quality at 31 % lower cost (scored on stored answers; [results](#jev-v2-vs-our-router-v1-on-the-same-prompts)). |
+| **V2** | [Jev](https://openrouter.ai/~typesafe/jev-latest) (TypeSafe's System One model): six routing questions in one call, with our models' measured profiles and prices disclosed | **Tested with real Jev, not used per request.** It routed as well as our router at the same cost, never reached GPT-4o's quality, and added ~280 ms per request against ~30 ms ([results](#jev-v2-vs-our-router-v1-on-the-same-prompts), [D-035](docs/10-decisions.md)). |
 
-The plan had V1's outputs become training labels for V2. Because V1 was not adopted, V2 learned
-only from SPROUT's real outcomes: whether each model's stored answer was judged good enough.
+V1 learned only from SPROUT's real outcomes: whether each model's stored answer was judged
+good enough. The design docs were written with Jev as V1 and the trained router as V2; they
+were renumbered on 2026-12-07 (D-035). Milestone IDs (V0-M1, V1-M0, …) and code names
+(`trained-v2-lgbm`) keep their original form.
 
 ## Status
 
@@ -355,7 +356,8 @@ the split, simulation and analysis scripts are in `runs/d032-tuning/`.
 **What we would change next.** None of these has been tested yet.
 - Cut the GPT-4o prompt overhead: send tool definitions only for the predicted tools, and
   trim prefetched output.
-- Skip the verifier call at T3 when its verdict cannot change the answer.
+- ~~Skip the verifier call at T3~~: rejected (D-034). The verifier stays on every answer; an
+  answer that fails it is returned with a visible low-confidence alert.
 - Retrain the router heads on labels from the live judge.
 
 ### Router alone, offline (5,526 eval prompts)
@@ -380,6 +382,36 @@ prices.
   shows the headroom: a cheaper tier often passes where GPT-4o fails. The confidence check and
   escalation are designed to close that gap; in the live run above they did not.
 - Router quality: eval AUC 0.802 (will T1's answer pass?) and 0.809 (will T2's answer pass?).
+
+### Jev (V2) vs our router (V1), on the same prompts
+
+Real Jev (`jev-latest`, TypeSafe API), six questions per call: difficulty, risk, fresh data
+(clock / web), computation, document lookup, verification, with our three models' measured
+pass rates and prices in the request. Scored offline on SPROUT's stored answers. Jev's
+thresholds were chosen on 600 separate calibration prompts, never on the prompts below.
+
+**The 200 held-out live-test prompts** (the D-032 test set):
+
+| Policy | Quality | vs always-GPT-4o [95% CI] | Cost vs GPT-4o |
+|---|---|---|---|
+| Perfect routing, in hindsight (upper bound) | 0.877 | +0.099 | 0.17× |
+| Always GPT-4o | 0.777 | — | 1.00× |
+| **V1, deployed router** (its live first-tier choices) | **0.777** | **−0.000 [−0.022, +0.022]** | **0.69×** |
+| Route classifier on the same encoder (ExtraTrees), cheap setting | 0.770 | −0.008 [−0.050, +0.035] | 0.27× |
+| **V2, Jev**, best setting | 0.765 | −0.013 [−0.057, +0.031] | 0.39× |
+| Always GPT-4o-mini | 0.755 | −0.023 [−0.078, +0.034] | 0.07× |
+
+**600 eval prompts, Jev vs the route classifier at the same cost (≈0.37×):** Jev −0.005
+[−0.025, +0.017] quality, a tie. Naming the right route: macro-F1 0.50 vs 0.63; on tool,
+docs, greeting and high-risk prompts 97.5 % vs 99.4 %.
+
+- Jev is strong on intent: greeting, time/date, high risk and project-docs questions were
+  clear-cut. It is weak on difficulty: it called hard competition math "simple" and flagged
+  44 % of the 200 prompts (mostly math) as needing a calculator.
+- Latency: Jev p50 267–283 ms, p95 333–489 ms per request; our router ~30 ms.
+- Cost of all Jev calls: 1.97 M input tokens (about $0.08 at TypeSafe's published price).
+- Verdict: no gain in quality or cost, a large latency cost, so V1 stays the router. An
+  earlier "Jev" result in this repo came from a local stand-in model, not Jev (D-033).
 
 ## Docs
 

@@ -1,7 +1,7 @@
 # 06 — Coding Patterns
 
 **Read this before writing code in this repo.** These are not style preferences; each rule
-exists because breaking it costs us a specific thing — usually the ability to swap V1/V2 or
+exists because breaking it costs us a specific thing — usually the ability to swap V2/V1 or
 to trust a benchmark number.
 
 ## Stack
@@ -42,7 +42,7 @@ from neuroroute.estimator.jev import JevEstimator            # ❌ never
 Seams that must be protocols: `ComplexityEstimator`, `ModelClient`, `Tool`,
 `ConfidenceSignal`, `TelemetrySink`.
 
-**Why:** the entire V1/V2 plan ([07](07-version-plan.md)) depends on estimators being
+**Why:** the entire V2/V1 plan ([07](07-version-plan.md)) depends on estimators being
 interchangeable by config. One concrete import in the planner and we are editing core code
 to switch versions — during a hackathon, at the worst possible time.
 
@@ -126,7 +126,7 @@ async def run(self, args, ctx):
         ...
 ```
 
-- No blocking I/O in an async function. CPU-bound work (the V2 encoder forward pass) goes
+- No blocking I/O in an async function. CPU-bound work (the V1 encoder forward pass) goes
   through `asyncio.to_thread`.
 - Parallel DAG nodes use `asyncio.TaskGroup`, not sequential awaits. Parallel tool prefetch
   is the entire latency argument for choosing tools over RAG — serializing it silently
@@ -173,7 +173,7 @@ Required unit tests, because each guards a stated invariant:
 - a hard fail forces escalation regardless of fused score
 - fusion renormalizes correctly when a signal is unavailable
 
-Contract tests run the *same* suite against V0, V1 (cassettes) and V2, which is what
+Contract tests run the *same* suite against V0, V2 (cassettes) and V1, which is what
 actually guarantees the estimators are swappable.
 
 ## Rule 9 — Structured logging only
@@ -184,7 +184,7 @@ log.info(f"routing {ctx.request.id} to {tier}")                                 
 ```
 
 One JSONL line per event. Human-readable logs are for humans; our logs are read by
-`bench/report.py` and by the V2 training pipeline.
+`bench/report.py` and by the V1 training pipeline.
 
 ## Rule 10 — Naming conventions
 
@@ -226,7 +226,7 @@ async def estimate(self, req: Request, sig: Signals) -> ComplexityVerdict:
     degraded=True rather than propagating. Callers may assume a verdict
     always comes back, and must check `degraded` before trusting confidences.
 
-    Latency: p95 target 500ms (V1, network) / 15ms (V2, local).
+    Latency: p95 target 500ms (V2, network) / 15ms (V1, local).
     """
 ```
 

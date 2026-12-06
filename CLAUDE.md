@@ -42,7 +42,7 @@ because breaking it costs something specific.
 
 | Rule | Why |
 |---|---|
-| Protocols at every seam; never import a concrete impl across packages | The whole V0/V1/V2 estimator-swap plan depends on it |
+| Protocols at every seam; never import a concrete impl across packages | The whole V0/V2/V1 estimator-swap plan depends on it |
 | Typed pydantic objects cross boundaries, never dicts | `meta: dict` on spans is the one exception |
 | No magic numbers — config lives in `neuroroute/config/*.yaml` | Tuning happens against the benchmark; code edits break reproducibility |
 | `Context` carries state; no globals, no singletons | The benchmark runs hundreds of concurrent requests |
@@ -50,7 +50,7 @@ because breaking it costs something specific.
 | Errors are typed; never `except Exception: pass` | See `core/errors.py` taxonomy |
 | Tool failures become `ToolResult(ok=False)`, not exceptions | The model needs to be told the tool failed |
 | Parallel DAG nodes use `asyncio.TaskGroup` | Parallel tool prefetch is the entire latency argument for tools-over-RAG |
-| Structured logging only (JSONL) | Logs are read by `bench/report.py` and the V2 training pipeline |
+| Structured logging only (JSONL) | Logs are read by `bench/report.py` and the V1 training pipeline |
 
 ## Design invariants — don't "fix" these
 
@@ -62,7 +62,7 @@ They look like bugs and aren't. Each is a recorded decision in
 - **Low estimator confidence routes *up*.** Never down. (D-004)
 - **There is no RAG subsystem.** Retrieval is the `doc_search` tool. If you find yourself
   adding a vector DB, read D-001 first.
-- **Jev is not an encoder** and returns no embeddings. V1 uses it as the judgment layer
+- **Jev is not an encoder** and returns no embeddings. V2 uses it as the judgment layer
   directly. (D-002)
 - **The verifier is a different model family** from the generator, deliberately. (D-008)
 - **Abstention is a valid outcome**, not a failure to fix. (D-010; since D-032 a FAIL at T3
@@ -93,7 +93,7 @@ architecture. [docs/07-version-plan.md](docs/07-version-plan.md#v1-m0-is-a-gate-
 has the decision table for each Jev latency outcome.
 
 **Respect milestone ordering.** Telemetry (V0-M2) before estimators. Benchmark (V0-M9)
-before V1. These orderings are decisions D-006 and D-007, not suggestions — building the
+before V2. These orderings are decisions D-006 and D-007, not suggestions — building the
 estimator before the benchmark means tuning by vibes.
 
 **Update the docs with the code.** If you add a config key, document it in the relevant
@@ -112,6 +112,6 @@ rather than to panic.
 | Working on | Read |
 |---|---|
 | Pipeline, executor, telemetry, core types | [.agents/core-pipeline.md](.agents/core-pipeline.md) |
-| Complexity estimator (V0/V1/V2) | [.agents/estimator.md](.agents/estimator.md) |
+| Complexity estimator (V0/V2/V1) | [.agents/estimator.md](.agents/estimator.md) |
 | Tools and model clients | [.agents/tools.md](.agents/tools.md) |
 | Benchmark, datasets, scoring | [.agents/benchmark.md](.agents/benchmark.md) |

@@ -52,8 +52,8 @@ explain why in [docs/10-decisions.md](docs/10-decisions.md) (D-001).
 
 **3. Jev is not an encoder.**
 It's a hosted model that takes unstructured state and returns *typed choices with
-calibrated probabilities*. No embeddings. V1 uses it directly as the judgment layer; the
-encoder-plus-trained-heads design is V2. (D-002)
+calibrated probabilities*. No embeddings. V2 uses it directly as the judgment layer; the
+encoder-plus-trained-heads design is V1. (D-002)
 
 **4. Uncertainty routes upward, never downward.**
 When the estimator isn't confident, we spend more, not less. A confidently-wrong cheap
@@ -69,8 +69,8 @@ making the router perfect.
 | | Estimator | Status |
 |---|---|---|
 | **V0** | Heuristics over cheap signals | Required — proves the pipeline works end to end |
-| **V1** | Jev (hosted, calibrated, zero training) | Required — and it generates V2's training data |
-| **V2** | Our own frozen encoder + per-signal heads | Target — the differentiator |
+| **V2** | Jev (hosted, calibrated, zero training) | Required — and it generates V1's training data |
+| **V1** | Our own frozen encoder + per-signal heads | Target — the differentiator |
 | V3 | Learned routing policy (bandit) | Stretch |
 
 Only the estimator changes across versions. Everything else is built once in V0 and reused,

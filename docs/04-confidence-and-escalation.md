@@ -129,7 +129,7 @@ fusion_weights:
 
 **Replace with a learned fuser once there is data.** Train a logistic regression on
 `signals → was_the_answer_actually_correct`, using the benchmark's outcome labels (see
-[02](02-complexity-estimator.md#source-2--outcome-labels-from-replay)). Logistic
+[02](02-complexity-estimator.md#source-2--outcome-labels-from-replay--the-better-signal)). Logistic
 regression, not something larger: a handful of features, a few hundred labels, and we need
 the coefficients to be interpretable so we can show which signals carry real weight. That
 coefficient table is itself a good result to report.
@@ -209,7 +209,7 @@ that is guessing.
 ## What goes in the trace
 
 Every request produces a replayable trace — needed for the demo, for debugging, and as the
-training data for V2 and the learned fuser.
+training data for V1 and the learned fuser.
 
 ```json
 {
@@ -233,7 +233,7 @@ training data for V2 and the learned fuser.
 The `tier_path` field is the demo's money shot: it shows the system changing its mind,
 which is the one thing a fixed pipeline can never do.
 
-## Runtime config keys (Agent 1, V2 runtime)
+## Runtime config keys (Agent 1, V1 runtime)
 
 The runtime built on 2026-12-05 implements the user's simplified design: the confidence
 check is a cross-family **verifier at every tier** returning PASS or FAIL plus a

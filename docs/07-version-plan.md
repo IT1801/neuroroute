@@ -1,6 +1,6 @@
 # 07 — Version Plan
 
-Four versions. **V0 and V1 are what we submit; V2 is the differentiator; V3 is a stretch.**
+Four versions. **V0 and V2 are what we submit; V1 is the differentiator; V3 is a stretch.**
 Every version ships a working end-to-end system — no version is a half-built foundation
 waiting on the next one.
 
@@ -8,7 +8,7 @@ The estimator is the only thing that changes across versions. The pipeline, tier
 confidence fusion and telemetry are built once in V0 and reused. That is the payoff of the
 protocol seams in [06](06-coding-patterns.md#rule-1--protocols-at-every-seam).
 
-| | V0 | V1 | V2 | V3 |
+| | V0 | V2 | V1 | V3 |
 |---|---|---|---|---|
 | Estimator | heuristics | Jev (hosted) | own encoder + heads | learned routing policy |
 | Per-call cost | $0 | ~$0.00004 | $0 | $0 |
@@ -24,7 +24,7 @@ protocol seams in [06](06-coding-patterns.md#rule-1--protocols-at-every-seam).
 
 **Purpose:** get the whole pipeline working end to end with a trivial estimator, so that
 every other component is finished and tested before an external dependency is introduced.
-If V1 access never materializes, V0 is still a complete, submittable system.
+If V2 access never materializes, V0 is still a complete, submittable system.
 
 **Estimator:** rules over `Signals` — token count bands, arithmetic/temporal markers, risk
 lexicon hits, question-word patterns. Confidences are hand-assigned constants.
@@ -46,16 +46,16 @@ lexicon hits, question-word patterns. Confidences are hand-assigned constants.
 **Exit:** a measured comparison against always-large exists, however unflattering. From
 V0-M9 onward every change can be evaluated instead of guessed at.
 
-> V0-M9 before V1 is deliberate. Without a benchmark we cannot tell whether Jev improved
-> routing or just added latency — and that is the central question of V1.
+> V0-M9 before V2 is deliberate. Without a benchmark we cannot tell whether Jev improved
+> routing or just added latency — and that is the central question of V2.
 
 ---
 
-## V1 — Jev as the judgment layer
+## V2 — Jev as the judgment layer
 
-See [02 — V1](02-complexity-estimator.md#v1--jev-as-the-judgment-layer).
+See [02 — V2](02-complexity-estimator.md#v2--jev-as-the-judgment-layer).
 
-**Purpose:** real calibrated judgment with zero training, and a teacher that generates V2's
+**Purpose:** real calibrated judgment with zero training, and a teacher that generates V1's
 training data.
 
 ### Milestones
@@ -77,9 +77,9 @@ Run it **first**, before writing `JevEstimator`. It decides the architecture:
 | Measured p95 | Decision |
 |---|---|
 | < 60 ms | Jev on all tiers including T1. Best case. |
-| 60–200 ms | Jev on T2/T3 only; V0 or V2 gates the fast path. Speculative execution required. |
-| > 200 ms | Jev restricted to T3 routing and verification. V2 becomes the primary estimator and jumps the queue. |
-| No access granted | Skip V1 entirely. V0 → V2 directly; document the vendor-access risk in the submission. |
+| 60–200 ms | Jev on T2/T3 only; V0 or V1 gates the fast path. Speculative execution required. |
+| > 200 ms | Jev restricted to T3 routing and verification. V1 becomes the primary estimator and jumps the queue. |
+| No access granted | Skip V2 entirely. V0 → V1 directly; document the vendor-access risk in the submission. |
 
 Each outcome is a viable project. None of them is a crisis — provided we measure early
 enough to act on it. Discovering a 400 ms router the night before submission would be a
@@ -87,15 +87,15 @@ crisis.
 
 ### Risks
 
-Carried in full in [02](02-complexity-estimator.md#risks-we-are-carrying-with-v1). The
+Carried in full in [02](02-complexity-estimator.md#risks-we-are-carrying-with-v2). The
 headline: early access with a waitlist, closed hosted model, latency possibly above our
 easy-tier budget. Every one is mitigated by the protocol seam plus cassettes.
 
 ---
 
-## V2 — Our own trained estimator
+## V1 — Our own trained estimator
 
-See [02 — V2](02-complexity-estimator.md#v2--our-own-trained-estimator).
+See [02 — V1](02-complexity-estimator.md#v1--our-own-trained-estimator).
 
 **Purpose:** remove the vendor dependency, cut estimator latency to ~10 ms, zero per-call
 cost — and produce the best result in the submission: *a distilled student matching its
@@ -105,24 +105,24 @@ hosted teacher at a fraction of the latency.*
 
 | ID | Deliverable | Exit criterion |
 |---|---|---|
-| V2-M1 | `training/prepare.py` — logs → dataset | ≥2000 examples with soft labels from V1 |
+| V2-M1 | `training/prepare.py` — logs → dataset | ≥2000 examples with soft labels from V2 |
 | V2-M2 | Outcome labels via tier replay over the benchmark set | Oracle tier label for every benchmark request |
 | V2-M3 | Synthetic data for low-difficulty/high-risk | That quadrant has ≥200 examples |
-| V2-M4 | V2a: frozen encoder + 6 heads | Trains in <10 min on CPU |
+| V2-M4 | V1a: frozen encoder + 6 heads | Trains in <10 min on CPU |
 | V2-M5 | Per-head calibration + ECE report | ECE < 0.10 on every head |
 | V2-M6 | `TrainedEstimator` behind the protocol | Contract suite passes; p95 < 15 ms |
-| V2-M7 | V1 vs V2 comparison table | The table in [02](02-complexity-estimator.md#v1-vs-v2--the-comparison-the-report-needs) filled with measured numbers |
-| V2-M8 | *(conditional)* V2b fine-tune for the weakest head | Only if V2-M7 shows a head is the bottleneck |
+| V2-M7 | V2 vs V1 comparison table | The table in [02](02-complexity-estimator.md#v2-vs-v1--the-comparison-the-report-needs) filled with measured numbers |
+| V2-M8 | *(conditional)* V1b fine-tune for the weakest head | Only if V2-M7 shows a head is the bottleneck |
 | V2-M9 | Learned confidence fuser (logistic regression) | Beats hand weights on held-out data |
 
 ### The data problem is the real risk
 
-V2's risk is not modelling, it is **having enough labelled data**. Three sources, in order
+V1's risk is not modelling, it is **having enough labelled data**. Three sources, in order
 of value:
 
 1. **Outcome labels** (V2-M2) — ground truth for the only question that matters, but
    expensive (N × 4 tiers of inference). Compute once, cache forever.
-2. **Soft labels from V1** (V2-M1) — free, covers the long tail, carries the teacher's
+2. **Soft labels from V2** (V2-M1) — free, covers the long tail, carries the teacher's
    calibration. Train with KL divergence against the full distribution, not the argmax.
 3. **Synthetic** (V2-M3) — fills the rare dangerous quadrant. Kept in its own split so we
    can report real vs. synthetic performance honestly.
@@ -132,9 +132,9 @@ and lean harder on concatenated hand-built `Signals` features. A linear probe on
 frozen encoder plus explicit features is a strong baseline at small N, and far better than
 an overfitted MLP.
 
-**V2b is conditional.** Six separately fine-tuned models — the literal reading of "train
-separate models for each" — will probably *lose* to V2a at this data scale through
-overfitting, at six times the cost. Build V2a, measure, then promote a single head to a
+**V1b is conditional.** Six separately fine-tuned models — the literal reading of "train
+separate models for each" — will probably *lose* to V1a at this data scale through
+overfitting, at six times the cost. Build V1a, measure, then promote a single head to a
 fine-tune only if the numbers justify it. The likely candidate is risk, because risk errors
 are the expensive ones.
 
@@ -147,10 +147,10 @@ are the expensive ones.
 outcomes.
 
 Shape: contextual bandit over tiers, reward = `quality − λ·cost − μ·latency`, trained
-off-policy on the traces V0–V2 have already logged. λ and μ expose the cost/quality
+off-policy on the traces V0–V1 have already logged. λ and μ expose the cost/quality
 tradeoff as a tunable dial, which is a genuinely compelling thing to demonstrate live.
 
-**Only start V3 if V2 is complete, benchmarked and demo-ready.** A hand-written decision
+**Only start V3 if V1 is complete, benchmarked and demo-ready.** A hand-written decision
 table that we can explain to a judge beats a learned policy we cannot. Auditability is
 worth more than marginal accuracy in a presentation setting.
 
@@ -164,16 +164,16 @@ V0-M1 ─ M2 ─ M3 ─ M4 ─ M5 ─ M6 ─ M7 ─ M8 ─ M9 ──┬──►
                                    (M0 unfavourable or no access)              │
                                                  └─────────────────────────────┼──► V2-M1 … M9 ──► V3
                                                                                │
-                                                                      V1 logs feed V2-M1
+                                                                      V2 logs feed V2-M1
 ```
 
 Hard ordering constraints:
 
 - **V0-M2 (telemetry) before everything.** Untracked calls make every later number a guess.
-- **V0-M9 (benchmark) before V1.** Without it, V1's value is unmeasurable.
+- **V0-M9 (benchmark) before V2.** Without it, V2's value is unmeasurable.
 - **V1-M0 before V1-M1.** The latency measurement determines the architecture.
-- **V1 running before V2-M1.** V1 is V2's teacher.
-- **V2-M2 (outcome labels) is independent** and can run in parallel with V1 — it needs only
+- **V2 running before V2-M1.** V2 is V1's teacher.
+- **V2-M2 (outcome labels) is independent** and can run in parallel with V2 — it needs only
   the tier implementations from V0, not an estimator. Start it early; it is slow.
 
 ## Submission readiness
@@ -186,5 +186,5 @@ Regardless of which version we reach, the submission must have:
 - [ ] Live demo where the tier distribution visibly shifts with input difficulty
 - [ ] A trace showing escalation (`tier_path: ["T1","T2"]`) — the thing a fixed pipeline cannot do
 - [ ] Calibration/reliability diagram
-- [ ] Known risks stated plainly, including V1's vendor dependency
+- [ ] Known risks stated plainly, including V2's vendor dependency
 - [ ] Only numbers we measured ourselves — never the vendor's self-reported figures
