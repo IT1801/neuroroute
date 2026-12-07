@@ -28,10 +28,20 @@ RUN apt-get update \
 RUN useradd -m -u 1000 app
 WORKDIR /app
 
-COPY pyproject.toml README.md ./
+# Dependencies with uv, exactly as pinned in uv.lock: no dev group, plus the media extra.
+# Same uv version as development; the venv lives outside /app so the code tree stays clean.
+COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    PATH="/opt/venv/bin:$PATH"
+COPY pyproject.toml uv.lock .python-version README.md ./
+# Third-party packages first (cached layer while only src/ changes), then the project.
+RUN uv sync --locked --no-dev --extra media --no-install-project
 COPY src/ src/
 # Editable: settings.REPO_ROOT resolves from the source tree, so config/ and data stay under /app.
-RUN pip install --no-cache-dir -e ".[media]"
+RUN uv sync --locked --no-dev --extra media
 
 # Whisper "base" (config/base/modality.yaml) baked in, so the first audio query is fast.
 ENV HF_HOME=/opt/hf

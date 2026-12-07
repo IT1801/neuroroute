@@ -42,6 +42,32 @@ Flow (orchestrator docstring): ingest → signals → T0 probe → estimator →
   wire it in `api/deps.py` and `config/base/runtime.yaml` `wiring`.
 - Every external call: a span **and** a timeout from config.
 
+## Principles that are easy to break
+
+- **`ctx.child()` shares the budget and the span list; only span parentage changes.** N
+  parallel branches debit one pool. Giving each branch its own budget lets N branches
+  overspend N-fold.
+- **Spans are leak-proof.** `ctx.span(...)` records the span even when the body raises
+  (`ok=False`, error set, duration kept), then re-raises. Never time an external call
+  outside a span.
+- **The budget is cumulative across escalations** (`core/budget.py`): escalating lifts
+  the ceilings to the new tier's values, it never adds them. Exhaustion is a normal
+  status (`BUDGET_EXHAUSTED`), not an exception.
+- **Prefetch must stay parallel.** `test_prefetch_runs_in_parallel_and_keeps_order`
+  asserts wall time ≈ max, not sum; a refactor that serialises tools fails it.
+- **Time comes from `core/clock.py`**, so tests can control it. (Known gap: `api/app.py`,
+  `api/ui_data.py` and `ingest/modality/audio.py` still call `time.monotonic()`.)
+- **Config is read from the validated config object**, never from YAML or env vars
+  inside a stage.
+
+## Definition of done for a stage change
+
+- [ ] Protocol in the stage's `base.py`, implementation in its own file
+- [ ] Inputs and outputs are pydantic models from `core/contracts/` ([docs/09](../docs/09-data-contracts.md))
+- [ ] Every external call wrapped in a span with a config-driven timeout
+- [ ] Unit tests with no I/O; a contract test if it implements a protocol
+- [ ] No bare numbers in the diff; new config keys documented in `docs/`
+
 ## Testing
 
 `tests/unit/test_orchestrator.py`, `test_escalation.py`, `test_planner_tiers.py`,

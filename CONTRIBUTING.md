@@ -6,15 +6,19 @@ in review and partly by lint.
 
 ## Set up (once)
 
-Needs Python 3.11+ and Node 20 (for the UI).
+Needs [uv](https://docs.astral.sh/uv/getting-started/installation/) and Node 20 (for the
+UI). uv installs the right Python (3.13, from `.python-version`) by itself.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,bench]"      # add ,train for router training, ,media for audio/video
-pre-commit install                  # or: make install (does both, dev extras only)
+make install                        # uv sync (dev tools + bench extra) + pre-commit hooks
 cp .env.example .env                # fill in keys only if you need live mode
 make check                          # lint + types + tests: should pass on a clean checkout
 ```
+
+Everything runs inside the project's `.venv` through `uv run` (`uv run pytest`,
+`uv run python -m bench.runners.run ...`); nothing needs activating. Extras:
+`uv sync --extra train` (router training), `--extra media` (audio/video), or
+`make sync-all` for all of them.
 
 Run it: `make serve` (API on :8000) and `make ui` (UI on http://localhost:5199). Replay
 mode needs no keys. It also needs the router artifact (`artifacts/heads/neutral/`) and the
@@ -65,8 +69,10 @@ routes up, unverified answers returned with an alert, ...). Check
 - **New tool or model:** follow [.agents/tools.md](.agents/tools.md#recipes).
 - **New design choice:** append a `D-0NN` entry to [docs/10](docs/10-decisions.md). Never
   rewrite an old entry; amend it with a new one.
-- **New dependency:** add it to the right extra in `pyproject.toml` (`dev`, `bench`,
-  `train`, `media`). The serving image installs only the base and `media`.
+- **New dependency:** `uv add <pkg>` (runtime), `uv add --dev <pkg>` (tools),
+  `uv add --optional bench|train|media <pkg>` (extras). This updates `pyproject.toml` and
+  `uv.lock`; commit both. The serving image installs only the base and `media`, exactly
+  as locked. Never `pip install` into the project: it bypasses the lock.
 
 ## Checks
 
@@ -75,7 +81,8 @@ routes up, unverified answers returned with an alert, ...). Check
 | `make check` | Before every commit (lint, format check, mypy strict, unit + contract tests) |
 | `make test-all` | Before a PR touching the pipeline (adds golden cassette replays) |
 | `make fmt` | Auto-fix formatting and lint |
-| `pre-commit run --all-files` | After changing hooks |
+| `uv run pre-commit run --all-files` | After changing hooks |
+| `make lock` | After editing dependencies in `pyproject.toml` by hand |
 
 Tests never call paid APIs: use the fakes in `tests/pipeline_fakes.py` or cassettes
 (`NEUROROUTE_CASSETTE=replay`). Benchmarks and evaluations that spend money need the

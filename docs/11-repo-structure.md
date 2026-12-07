@@ -226,7 +226,8 @@ neuroRoute/
 ├── docs/                            00 … 11
 ├── .agents/
 │
-├── pyproject.toml                   deps + extras: dev, train, bench
+├── pyproject.toml                   deps; extras train, bench, media; dev group (uv)
+├── uv.lock  .python-version         exact versions, Python 3.13 (D-040)
 ├── Makefile                         the commands anyone needs
 ├── .env.example                     names only, never values
 ├── .gitignore

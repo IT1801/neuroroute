@@ -35,6 +35,33 @@ Finished studies (tuning, ceiling, kNN, post-gen, laya/startlux) are in
 - Thresholds (a, b, risk cut-offs) live in `config/base/thresholds.yaml` and
   `jev_router.yaml`, tuned on calibration data; never in code.
 
+## Principles that are easy to break
+
+- **Every output carries a confidence** (`Graded[T]`); the planner routes on it and low
+  confidence routes up. Never emit a bare label.
+- **Hand features stay.** Length, maths notation, options, code: cheap and informative
+  for a small model; the router concatenates them to the embedding (`features/features.py`,
+  ported to `src/neuroroute/artifacts/features.py`).
+- **Calibration is a required step.** Raw classifier probabilities are overconfident;
+  heads are calibrated (isotonic) on the calibration split and the thresholds are chosen
+  there, never on eval.
+- **Split discipline:** train / calibration / selection / eval are fixed. Training and
+  threshold tuning never touch eval; prompts used for tuning are excluded from reported
+  comparisons (e.g. `tuning_pilot40.json`).
+- **Jev's question wording is a hyperparameter**: it lives in `config/base/jev_*.yaml`,
+  is changed against measurements, and each change is recorded. Never inline it.
+- **Vendor numbers are not evidence** (D-012): only our own measurements of Jev or any
+  model go into results.
+
+## Definition of done
+
+- [ ] Implements the estimator-stage protocol and passes the same tests as the other versions
+- [ ] Failure path tested: a raise routes the request up (to T3), never down
+- [ ] A span wraps every estimator call, with its latency visible
+- [ ] Thresholds, criteria strings and hyperparameters in config, not code
+- [ ] For a new router: AUC and calibration reported per head on eval, run id recorded,
+      and `verify_router_export` passes
+
 ## Testing
 
 `tests/unit/test_heuristic_detectors.py`, `test_artifacts.py`, `test_v2_jev.py`,

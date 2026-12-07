@@ -36,6 +36,35 @@ and add example arguments to `VALID_ARGS` in `tests/contract/test_tool_contract.
 verifier from a different family. Replay mode reads SPROUT columns (`sprout_column`), so a
 model outside SPROUT works in live mode only. Record the change as a decision.
 
+## Principles that are easy to break
+
+- **Tools must be safe to call speculatively.** The planner prefetches tools the
+  estimator *predicts*, so some calls are wasted: no side effects, idempotent, cheap. A
+  tool that can't be prefetched sets `prefetch_safe: false` in `tools.yaml`.
+- **Discarded prefetch still emits its span.** We paid for it.
+- **Never fake a signal.** If a provider returns no logprobs, the draft says
+  `available=False`; a made-up default silently corrupts confidence everywhere.
+- **Usage must be accurate**: token counts feed the cost numbers. If a provider omits
+  them, count locally and say so in the span's `meta`. (Known gap:
+  `providers/models/_wire.py` `parse_usage` records 0 tokens, so the call costs $0.)
+- **Retries are bounded and visible**: at most `max_retries` (2, from config), and each
+  attempt gets its own span. A silent retry loop turns a fast tier into a slow one with
+  nothing in the trace.
+- **Verifier family ≠ generator family** is checked at boot (`core/config.py`); a
+  matching pair fails to start.
+- **Cassettes** (`NEUROROUTE_CASSETTE=replay`) make tests and demos reproducible; every
+  new external client goes through the cassette transport.
+
+## Definition of done
+
+- [ ] Implements the protocol and passes its contract suite
+- [ ] Failures return typed results, never raise past the tool boundary
+- [ ] Timeout from config, bounded by the request deadline
+- [ ] Span with accurate `usd` and `tokens_*`
+- [ ] Works under cassette replay
+- [ ] JSON schema correct (the model must be able to call it)
+- [ ] Prices in `models.yaml` / `tools.yaml` with the date they were read
+
 ## Testing
 
 `tests/contract/test_tool_contract.py`, `test_model_clients.py`; per-tool unit tests in

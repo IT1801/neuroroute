@@ -14,5 +14,11 @@ first; these guides assume both.
 | Tools and model / Jev clients | [tools.md](tools.md) |
 | Benchmark, datasets, scoring, reports | [benchmark.md](benchmark.md) |
 
+## One rule above all others
+
+**The docs are the spec.** If code and docs disagree, one of them has a bug: stop and
+resolve it instead of picking whichever is convenient. A design decision not yet recorded
+gets a `D-0NN` entry in [docs/10](../docs/10-decisions.md) in the same change.
+
 Where a file goes: [docs/11-repo-structure.md](../docs/11-repo-structure.md).
 Why something is the way it is: [docs/10-decisions.md](../docs/10-decisions.md).

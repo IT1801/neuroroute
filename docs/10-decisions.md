@@ -1131,6 +1131,28 @@ are unchanged. Run directories under `runs/` keep their names. Local clean-up at
 time (not in git): old router weights other than the deployed v6, stub runs, logs, the
 failed first public pilot (`bench-public-pilot-20261207T115939Z`) and old agent worktrees.
 
+## D-040 — uv manages Python, dependencies and the environment
+
+**Status:** accepted 2026-12-08 (user decisions: uv for project management; dev tools as
+a dependency group, bench / train / media stay extras; `uv.lock` and `.python-version`
+3.13 committed; uv in the Makefile, CI, the Docker image and the pre-commit mypy hook).
+
+Before this, the repo had no environment of its own: work ran in a virtualenv in another
+folder, with `PYTHONPATH=src:.`, and versions floated (`>=` ranges, no lockfile), so CI,
+the image and each laptop could install different versions.
+
+- `pyproject.toml`: `dev` moved from `[project.optional-dependencies]` to
+  `[dependency-groups]` (installed by `uv sync`, never by the image). `uv.lock` pins all
+  138 packages; `.python-version` = 3.13 (same as the image); `requires-python` stays
+  `>=3.11`.
+- `make install` = `uv sync --extra bench` + hooks; every Makefile command runs through
+  `uv run`; `make lock` and `make sync-all` added.
+- CI: `astral-sh/setup-uv` with cache, `uv sync --locked --extra bench` (fails when
+  `uv.lock` is stale).
+- Image: uv 0.11.29 copied from `ghcr.io/astral-sh/uv`, `uv sync --locked --no-dev
+  --extra media` into `/opt/venv`; dependencies in their own cached layer.
+- Pre-commit mypy hook: `uv run mypy src/neuroroute`.
+
 ---
 
 # Open questions

@@ -75,7 +75,7 @@ They look like bugs and aren't. Each is a recorded decision in
 ## Commands
 
 ```bash
-make install     # editable install + pre-commit hooks
+make install     # uv sync (dev + bench) + pre-commit hooks; python is `uv run python`
 make check       # lint + types + fast tests — run before every commit
 make test-all    # + golden tests (cassette replay)
 make bench       # full benchmark against all baselines

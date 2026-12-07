@@ -1,10 +1,16 @@
 # NeuroRoute — the commands anyone needs.
 # Windows: run these under Git Bash, or copy the command bodies.
+# Python tooling is uv (https://docs.astral.sh/uv/): every command runs in the project's
+# .venv through `uv run`, so nothing needs activating.
 
-.PHONY: help install fmt lint types test test-all bench serve ui clean check stage-space docker docker-run deploy smoke upload-inputs
+RUN := uv run
+
+.PHONY: help install sync-all lock fmt lint types test test-all bench serve ui clean check stage-space docker docker-run deploy smoke upload-inputs
 
 help:
-	@echo "install    editable install with dev extras"
+	@echo "install    uv sync (dev group + bench extra) + pre-commit hooks"
+	@echo "sync-all   uv sync with every extra (train, media, bench)"
+	@echo "lock       re-resolve uv.lock after editing dependencies"
 	@echo "fmt        ruff format + autofix"
 	@echo "lint       ruff check"
 	@echo "types      mypy strict on src/"
@@ -16,34 +22,40 @@ help:
 	@echo "ui         live DAG UI on http://localhost:5199 (docs/14)"
 
 install:
-	python -m pip install -e ".[dev]"
-	pre-commit install
+	uv sync --extra bench
+	$(RUN) pre-commit install
+
+sync-all:
+	uv sync --all-extras
+
+lock:
+	uv lock
 
 fmt:
-	ruff format .
-	ruff check --fix .
+	$(RUN) ruff format .
+	$(RUN) ruff check --fix .
 
 lint:
-	ruff check .
-	ruff format --check .
+	$(RUN) ruff check .
+	$(RUN) ruff format --check .
 
 types:
-	mypy src/neuroroute
+	$(RUN) mypy src/neuroroute
 
 test:
-	pytest tests/unit tests/contract
+	$(RUN) pytest tests/unit tests/contract
 
 test-all:
-	NEUROROUTE_CASSETTE=replay pytest tests/unit tests/contract tests/golden
+	NEUROROUTE_CASSETTE=replay $(RUN) pytest tests/unit tests/contract tests/golden
 
 # The pre-commit gate from docs/06-coding-patterns.md.
 check: lint types test
 
 bench:
-	NEUROROUTE_CASSETTE=replay python -m bench.runners.run --systems all
+	NEUROROUTE_CASSETTE=replay $(RUN) python -m bench.runners.run --systems all
 
 serve:
-	uvicorn neuroroute.api.app:create_app --factory --reload
+	$(RUN) uvicorn neuroroute.api.app:create_app --factory --reload
 
 # docs/14-dag-ui.md
 ui:
@@ -55,7 +67,7 @@ clean:
 
 # docs/15-deployment.md (D-028)
 stage-space:
-	scripts/stage_space.sh
+	$(RUN) scripts/stage_space.sh
 
 docker: stage-space
 	docker build -t neuroroute deploy/space
@@ -72,4 +84,4 @@ smoke:
 
 # Re-upload router / replay extract / run reports to the bucket CI builds from.
 upload-inputs:
-	scripts/upload_build_inputs.sh
+	$(RUN) scripts/upload_build_inputs.sh

@@ -10,3 +10,6 @@ runs/
 # Staged Docker/Space build (scripts/stage_space.sh)
 deploy/space/
 deploy/replay/
+
+# Local Python environment (CONTRIBUTING.md)
+.venv/

@@ -45,11 +45,11 @@ the request pipeline as a graph, with a query bar at the bottom.
 ### Locally
 
 ```bash
-make install                 # editable install + dev tools
+make install                 # uv sync: .venv with dev tools (needs uv)
 # live mode: OPENROUTER_API_KEY=<key> in .env at the repo root (V2 also needs JEV_API_KEY)
 make serve                   # API on :8000
 make ui                      # UI on http://localhost:5199
-python -m neuroroute ask "what's 18% GST on 4380?" --mode live   # CLI
+uv run neuroroute ask "what's 18% GST on 4380?" --mode live   # CLI
 ```
 
 The trained router (`artifacts/heads/`) and the SPROUT cache (`training/cache/`) are not in
