@@ -6,7 +6,7 @@ stand-in, the JSONL sink. Faked: risk (NONE) and tool need (none), which
 belong to Agent 2 and are not merged yet.
 
 Needs the gitignored data: SPROUT parquets under NEUROROUTE_DATA_ROOT and the neutral router
-artifact (training/export_router.py) at runtime.estimator.router_dir or
+artifact (training/export/export_router.py) at runtime.estimator.router_dir or
 NEUROROUTE_ROUTER_DIR; skipped when absent.
 """
 

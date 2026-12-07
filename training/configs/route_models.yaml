@@ -1,4 +1,4 @@
-# Route classifiers on the route dataset (training/train_route_models.py).
+# Route classifiers on the route dataset (training/models/train_route_models.py).
 # DRAFT — pending user review. User decisions 2026-12-06: compare XGBoost, AdaBoost,
 # random forest, LightGBM, logistic regression and others; tune the winner; winner chosen by
 # routing value on calibration (+ macro-F1 tie-break), eval touched once for the winner.
@@ -9,7 +9,7 @@ train_rows: train_balanced   # boolean column of the dataset that selects traini
 seed: 20261206
 
 # Features: bge-small embedding at routing length (D-017, 384 dims) + the 11 hand features
-# in training/features.py. Same inputs the served router sees.
+# in training/features/features.py. Same inputs the served router sees.
 
 selection:
   # Routing value on SPROUT calibration prompts (rows with all four model scores):

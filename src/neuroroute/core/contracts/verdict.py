@@ -27,7 +27,7 @@ class RiskAssessment(Graded[Risk]):
 
 
 class TierOdds(BaseModel):
-    """Calibrated success probabilities from the trained router (training/router.py)."""
+    """Calibrated success probabilities from the trained router (training/models/router.py)."""
 
     model_config = ConfigDict(frozen=True)
 

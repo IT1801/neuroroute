@@ -13,8 +13,8 @@ from collections import Counter
 import numpy as np
 
 from bench.baselines.direct import answer_direct
-from bench.contracts import BenchItem, ItemOutcome
-from bench.env import RunEnv
+from bench.core.contracts import BenchItem, ItemOutcome
+from bench.core.env import RunEnv
 
 
 def tier_counts(reference: list[ItemOutcome], env: RunEnv) -> dict[str, int]:

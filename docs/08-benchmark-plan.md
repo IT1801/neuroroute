@@ -243,7 +243,7 @@ pipeline writes its spans and traces to `<run_dir>/spans.jsonl`, never to the li
 | `neuroroute_no_escalation` | — | the pipeline routed once, no verifier-driven re-plan |
 | `neuroroute` | NeuroRoute | the full pipeline |
 
-B3 (oracle) is not in this harness's headline. `training/train_tier.py` already reports
+B3 (oracle) is not in this harness's headline. `training/models/train_tier.py` already reports
 it on the full eval split.
 
 **Sample.** 300 prompts from SPROUT's `eval` split, with near-duplicates of train rows
@@ -288,11 +288,11 @@ answers per policy. The live spend estimate uses the same cap.
 
 ### Pipeline seam
 
-`bench/pipeline.py` defines `PipelineBinding` (`make_request`, `make_context`,
+`bench/runners/pipeline.py` defines `PipelineBinding` (`make_request`, `make_context`,
 `async run(request, ctx)`). `pipeline.factory: "module:function"` names a function
 `build(mode, escalation) -> PipelineBinding`. Until it is set, both NeuroRoute policies and
 B2 are reported as *not run*, never dropped silently. Only the docs/09 `Response` fields
-in `bench.contracts.ResponseView` are read, including `final_model` and `final_tier`: the
+in `bench.core.contracts.ResponseView` are read, including `final_model` and `final_tier`: the
 model and tier that produced `text`, which may be an earlier attempt (`best_of`).
 
 - **REPLAY scoring:** SPROUT's stored score for `final_model` on this item. It falls back
@@ -305,14 +305,14 @@ model and tier that produced `text`, which may be an earlier attempt (`best_of`)
 ### Run
 
 ```bash
-python -m bench.run --mode replay --data-root <checkout with training/cache>
-python -m bench.run --mode live --dry-run        # spend estimate only, no key needed
-python -m bench.run --mode live --limit 5        # paid pilot
-python -m bench.run --mode live --offset 236      # held-out slice of the same seeded sample (D-026)
-python -m bench.run --mode live --exclude ids.json   # skip prompts used for tuning (D-032)
-python -m bench.run --mode live                  # full run, cap-checked
-python -m bench.report runs/bench-<name>-<ts>/report.json   # markdown for the README
-python -m bench.charts runs/bench-<name>-<ts>               # re-render charts
+python -m bench.runners.run --mode replay --data-root <checkout with training/cache>
+python -m bench.runners.run --mode live --dry-run        # spend estimate only, no key needed
+python -m bench.runners.run --mode live --limit 5        # paid pilot
+python -m bench.runners.run --mode live --offset 236      # held-out slice of the same seeded sample (D-026)
+python -m bench.runners.run --mode live --exclude ids.json   # skip prompts used for tuning (D-032)
+python -m bench.runners.run --mode live                  # full run, cap-checked
+python -m bench.reporting.report runs/bench-<name>-<ts>/report.json   # markdown for the README
+python -m bench.reporting.charts runs/bench-<name>-<ts>               # re-render charts
 ```
 
 The output goes to `runs/bench-<name>-<ts>/`:
@@ -330,9 +330,9 @@ LIVE grades one answer per call with the training judge, which is a user decisio
 place of listwise judging. The spot-check is the credibility step that goes with it:
 
 ```bash
-python -m bench.spotcheck make  runs/bench-<name>-<ts>   # spotcheck.csv: ~30 random judged answers
+python -m bench.reporting.spotcheck make  runs/bench-<name>-<ts>   # spotcheck.csv: ~30 random judged answers
 # a human fills human_agrees with y / n (and optionally human_note)
-python -m bench.spotcheck agree runs/bench-<name>-<ts>   # spotcheck_agreement.json
+python -m bench.reporting.spotcheck agree runs/bench-<name>-<ts>   # spotcheck_agreement.json
 ```
 
 - **The sheet:** each row shows the question, reference, answer, judge score and pass/fail

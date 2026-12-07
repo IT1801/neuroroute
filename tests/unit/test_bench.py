@@ -18,16 +18,16 @@ import pandas as pd
 import pytest
 from bench.baselines.always import run_always
 from bench.baselines.random_router import assign, tier_counts
-from bench.contracts import BenchItem, ItemOutcome, ResponseView, StoredAnswer
-from bench.dataset import allocate
-from bench.env import RunEnv
-from bench.judge import Judge, parse_score
-from bench.live import LiveClient
-from bench.metrics import summarize
-from bench.report import BenchReport, render
-from bench.run import estimate_live_usd, run_policies, write_run
-from bench.settings import BenchConfig, Mode, ModelsConfig, load_config, load_models
-from bench.stats import bootstrap, mean_stat
+from bench.core.contracts import BenchItem, ItemOutcome, ResponseView, StoredAnswer
+from bench.core.dataset import allocate
+from bench.core.env import RunEnv
+from bench.core.settings import BenchConfig, Mode, ModelsConfig, load_config, load_models
+from bench.core.stats import bootstrap, mean_stat
+from bench.reporting.metrics import summarize
+from bench.reporting.report import BenchReport, render
+from bench.runners.judge import Judge, parse_score
+from bench.runners.live import LiveClient
+from bench.runners.run import estimate_live_usd, run_policies, write_run
 from pydantic import BaseModel
 
 # ---------------------------------------------------------------- fixtures
@@ -342,7 +342,7 @@ async def test_write_run_labels_replay_as_estimated(cfg: BenchConfig, models: Mo
     out, skipped = await run_policies(
         items, ["B0_always_T3", "B1_always_T1", "neuroroute"], env, fake_factory(items, models)
     )
-    from bench.report import SpendInfo
+    from bench.reporting.report import SpendInfo
 
     run_dir = write_run(cfg, models, Mode.REPLAY, items, out, skipped, SpendInfo(), "test")
     for f in ("report.json", "report.md", "scores.jsonl", "sample.jsonl", "meta.json"):
@@ -408,8 +408,8 @@ async def test_spotcheck_sheet_is_blind_and_agreement_is_computed(
 ) -> None:
     import csv
 
-    from bench.report import SpendInfo
-    from bench.spotcheck import KEY, agreement, make_sheet
+    from bench.reporting.report import SpendInfo
+    from bench.reporting.spotcheck import KEY, agreement, make_sheet
 
     items = make_items()
     env = RunEnv(cfg, models, Mode.REPLAY)
@@ -468,7 +468,7 @@ def test_rate_limited_request_is_detected_from_its_spans() -> None:
     # D-032: bench re-runs a pipeline request whose spans show a provider 429.
     from types import SimpleNamespace
 
-    from bench.pipeline import _hit_rate_limit
+    from bench.runners.pipeline import _hit_rate_limit
 
     hit = SimpleNamespace(
         spans=[

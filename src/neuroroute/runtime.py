@@ -11,7 +11,7 @@ Python API (what the benchmark calls):
 `rt.run(request, ctx)` also accepts a caller-built Context (`rt.new_context(request)`).
 
 Benchmark seam: `bench_pipeline(mode, escalation)` (config/environments/bench.yaml
-`pipeline.factory`) returns a `bench.pipeline.PipelineBinding` over this runtime.
+`pipeline.factory`) returns a `bench.runners.pipeline.PipelineBinding` over this runtime.
 Components other agents own are resolved from runtime.yaml `wiring` by dotted path and
 called as `factory(cfg, paths)`, or `factory(cfg, paths, shared=SharedResources(...))` when
 the factory declares a `shared` parameter: that is how Agent 2's detectors get the ONE
@@ -512,7 +512,7 @@ async def build_runtime(
 
 
 class BenchBinding:
-    """`bench.pipeline.PipelineBinding` over this runtime (duck-typed: src/ does not import
+    """`bench.runners.pipeline.PipelineBinding` over this runtime (duck-typed: src/ does not import
     bench/). `make_request` / `make_context` are synchronous; the runtime (router, SPROUT
     index) is built on the first `run`, once, under a lock.
 
@@ -569,7 +569,7 @@ def bench_pipeline(
 
     `mode` is the harness's Mode ("replay" | "live"). `escalation=False` applies
     `no_escalation` (route once). Both apply `without_answer_cache`. Spans and traces go to
-    `<spans_dir>/spans.jsonl` (bench.run passes the run directory), never to the live UI
+    `<spans_dir>/spans.jsonl` (bench.runners.run passes the run directory), never to the live UI
     file (user decision 2026-12-05). Without `spans_dir` they go to `runs/bench/`.
     `version` "v2" (D-036): Jev routes and verifies (live only).
     """

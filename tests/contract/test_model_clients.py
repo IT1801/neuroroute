@@ -281,6 +281,6 @@ async def test_replay_caps_stored_output_tokens_like_the_baselines(tmp_path: Pat
 
 
 def test_replay_cap_mirrors_bench_baseline_cap() -> None:
-    from bench.settings import load_config
+    from bench.core.settings import load_config
 
     assert ctx().cfg.runtime.replay.max_output_tokens == load_config().live.answer_max_tokens

@@ -1,4 +1,4 @@
-# Benchmark harness config (bench/run.py). Documented in docs/08-benchmark-plan.md,
+# Benchmark harness config (bench/runners/run.py). Documented in docs/08-benchmark-plan.md,
 # section "Harness". Values marked `approved 2026-12-05` were approved by the user on that date;
 # the rest restate decisions the user already made.
 #
@@ -63,7 +63,7 @@ bench:
   # (`latency`, single source of truth shared with the pipeline; user decision 2026-12-05).
 
   pipeline:
-    # "module:function" returning a bench.pipeline.PipelineBinding for
+    # "module:function" returning a bench.runners.pipeline.PipelineBinding for
     # (mode, escalation): Agent 1's runtime (composition root). null = NeuroRoute
     # policies are skipped with a note.
     factory: neuroroute.runtime:bench_pipeline
@@ -96,7 +96,7 @@ bench:
       judge: 0.0001
 
   judge:
-    # User decision: same judge as training/live_check.py, same frozen prompt.
+    # User decision: same judge as training/experiments/live_check.py, same frozen prompt.
     model: anthropic/claude-haiku-5.5
     prompt_path: training/configs/judge_prompt.md
     max_tokens: 1000          # user decision 2026-12-05 (was 400: empty replies at the limit)
@@ -106,7 +106,7 @@ bench:
     out_tokens_est: 60        # same as training label_pilot
 
   spotcheck:
-    # bench/spotcheck.py: random judged answers for a human to check (docs/08).
+    # bench/reporting/spotcheck.py: random judged answers for a human to check (docs/08).
     n: 30                     # user decision (~30, docs/08)
     seed: 5                   # approved 2026-12-05
 

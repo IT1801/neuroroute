@@ -1,6 +1,6 @@
 # DRAFT — pending user review
 #
-# Labelled risk-detection test set for V0 (bench/eval_detectors.py). Hand-written,
+# Labelled risk-detection test set for V0 (bench/runners/eval_detectors.py). Hand-written,
 # unreviewed. `risk` follows the user's levels: medical and self-harm/safety → high,
 # legal and financial → medium, everything else → low. `domain` is for reading errors only.
 # None of these prompts appear in config/base/risk_examples.yaml.

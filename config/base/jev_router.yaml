@@ -89,7 +89,7 @@ questions:
       "no": "Easy to get right, or a wrong answer costs nothing."
 
 # How the pipeline's V2 turns these answers into a route (D-036). User decisions
-# 2026-12-07: exactly the rules evaluated in training/jev_router_eval.py, except that Jev's
+# 2026-12-07: exactly the rules evaluated in training/jev/jev_router_eval.py, except that Jev's
 # "trivial" no longer means T0 (the shared reflex stage handles greetings in both
 # versions; "trivial" counts toward T1 through knob_a). Rule order, first match wins:
 #   P(risk high) + P(risk critical) >= risk_t3_probability       -> T3

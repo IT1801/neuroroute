@@ -3,7 +3,7 @@
 #   push to main    -> checks, then deploy to Cloud Run + smoke test
 #                      (skipped when only Markdown files changed)
 #   manual run      -> checks, then deploy (Actions tab -> CI/CD -> Run workflow)
-# Settings (project, region, bucket, identity) come from deploy/cloudrun.env.
+# Settings (project, region, bucket, identity) come from deploy/cloudrun/cloudrun.env.
 name: CI/CD
 
 on:
@@ -99,21 +99,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Load settings
-        run: grep -E '^[A-Z_]+=' deploy/cloudrun.env >> "$GITHUB_ENV"
+        run: grep -E '^[A-Z_]+=' deploy/cloudrun/cloudrun.env >> "$GITHUB_ENV"
       - uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: ${{ env.WIF_PROVIDER }}
           service_account: ${{ env.DEPLOY_SA }}
       - uses: google-github-actions/setup-gcloud@v2
       - name: Fetch build inputs (router, replay extract, run reports)
-        run: deploy/fetch_build_inputs.sh "$RUNNER_TEMP/build-inputs"
+        run: scripts/fetch_build_inputs.sh "$RUNNER_TEMP/build-inputs"
       - name: Stage
-        run: deploy/stage_space.sh --from-inputs "$RUNNER_TEMP/build-inputs"
+        run: scripts/stage_space.sh --from-inputs "$RUNNER_TEMP/build-inputs"
       - name: Build and deploy
         id: deploy
         run: |
-          url=$(deploy/deploy_cloudrun.sh | tail -1)
+          url=$(scripts/deploy_cloudrun.sh | tail -1)
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "### Deployed: $url" >> "$GITHUB_STEP_SUMMARY"
       - name: Smoke test
-        run: deploy/smoke_test.sh "${{ steps.deploy.outputs.url }}"
+        run: scripts/smoke_test.sh "${{ steps.deploy.outputs.url }}"

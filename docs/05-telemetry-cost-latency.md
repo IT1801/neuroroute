@@ -209,7 +209,7 @@ unrecorded, our cost numbers are understated and the claim is wrong.
 | runtime.yaml | `replay.max_output_tokens` | REPLAY: stored output tokens counted for cost and ESTIMATED latency are capped here (2048, same as the bench baselines' `live.answer_max_tokens`, kept equal by a test); text unchanged; capped calls in span `meta.replay.tokens_capped` and `Response.replay_tokens_capped` |
 | runtime.yaml | `replay.run_tools` | free local tools that still run in REPLAY (span `meta.replay_answer_ignores_tool=true`); others, e.g. web_search, are skipped |
 | runtime.yaml | `estimator.run_id` | the router's source run; must equal router.json `source_run_id` |
-| runtime.yaml | `estimator.router_dir` | neutral router artifact dir (training/export_router.py), under `paths.data_root`; env `NEUROROUTE_ROUTER_DIR` wins |
+| runtime.yaml | `estimator.router_dir` | neutral router artifact dir (training/export/export_router.py), under `paths.data_root`; env `NEUROROUTE_ROUTER_DIR` wins |
 | runtime.yaml | `estimator.threads` | onnxruntime intra-op and LightGBM predict threads per routing call; changes latency only, never outputs |
 | runtime.yaml | `estimator.{timeout_ms,warm_up}` | per-step timeout (encode, heads); load the encoder at boot |
 | runtime.yaml | `wiring.*` | `pkg.module:factory` for each component, called as `factory(cfg, paths)`, plus `shared=SharedResources(text_encoder=...)` if the factory declares `shared`; null = not wired. Agent 2/3 factories live in `api/deps.py`; all slots are wired. Factories may also declare `t0` (the runtime's T0 probe adapter) |

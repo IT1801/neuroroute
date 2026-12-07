@@ -1,6 +1,6 @@
-"""V2 estimator: the trained LightGBM router (training/train_lgbm.py, D-016..D-022).
+"""V2 estimator: the trained LightGBM router (training/models/train_lgbm.py, D-016..D-022).
 
-Served from the neutral artifact written by training/export_router.py (LightGBM model
+Served from the neutral artifact written by training/export/export_router.py (LightGBM model
 strings, isotonic JSON, kNN npz, ONNX bge-small encoder); loading needs neither
 `training/` nor PyTorch. Inference code: neuroroute/artifacts/.
 

@@ -5,8 +5,8 @@ from __future__ import annotations
 import asyncio
 
 from bench.baselines.direct import answer_direct
-from bench.contracts import BenchItem, ItemOutcome
-from bench.env import RunEnv
+from bench.core.contracts import BenchItem, ItemOutcome
+from bench.core.env import RunEnv
 
 
 async def run_always(

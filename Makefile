@@ -41,7 +41,7 @@ test-all:
 check: lint types test
 
 bench:
-	NEUROROUTE_CASSETTE=replay python -m bench.run --systems all
+	NEUROROUTE_CASSETTE=replay python -m bench.runners.run --systems all
 
 # docs/07-version-plan.md: run this BEFORE writing any Jev code.
 probe:
@@ -60,7 +60,7 @@ clean:
 
 # docs/15-deployment.md (D-028)
 stage-space:
-	deploy/stage_space.sh
+	scripts/stage_space.sh
 
 docker: stage-space
 	docker build -t neuroroute deploy/space
@@ -70,11 +70,11 @@ docker-run:
 
 # Manual Cloud Run deploy; CI does the same on every push to main (D-031).
 deploy: stage-space
-	deploy/deploy_cloudrun.sh
+	scripts/deploy_cloudrun.sh
 
 smoke:
-	deploy/smoke_test.sh "$$(. deploy/cloudrun.env && gcloud run services describe $$SERVICE --project $$PROJECT --region $$REGION --format='value(status.url)')"
+	scripts/smoke_test.sh "$$(. deploy/cloudrun/cloudrun.env && gcloud run services describe $$SERVICE --project $$PROJECT --region $$REGION --format='value(status.url)')"
 
 # Re-upload router / replay extract / run reports to the bucket CI builds from.
 upload-inputs:
-	deploy/upload_build_inputs.sh
+	scripts/upload_build_inputs.sh

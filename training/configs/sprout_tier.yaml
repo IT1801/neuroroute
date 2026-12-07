@@ -55,7 +55,7 @@ labels:
 
 cleaning:
   # Text cleaning builds `router_text` (what the estimator sees); the raw
-  # `prompt` is kept untouched next to it. See training/clean.py.
+  # `prompt` is kept untouched next to it. See training/data/clean.py.
   #
   # Instruction boilerplate shared by every row of a source. Left in, it teaches
   # "which dataset is this" instead of difficulty (docs/13 §11). Regexes,
@@ -110,7 +110,7 @@ logreg:
   class_weight: balanced
 
 lgbm:
-  # training/train_lgbm.py: THE router (D-016, D-017, D-018) — one LightGBM per
+  # training/models/train_lgbm.py: THE router (D-016, D-017, D-018) — one LightGBM per
   # head over the routing-length embedding plus cheap hand features.
   # Retrieval is not a router head: RAG stays a tool (`doc_search`, D-001).
   run_name: sprout-lgbm-v6-knn
@@ -130,20 +130,20 @@ lgbm:
   # Routing p95 target (D-016); every latency check reports against it.
   latency_budget_p95_ms: 20
   # Per-head overrides of num_leaves, min_child_samples, feature_fraction,
-  # bagging_fraction, lambda_l2, learning_rate. Set from training/tune_lgbm.py.
+  # bagging_fraction, lambda_l2, learning_rate. Set from training/experiments/tune_lgbm.py.
   # Run sprout-lgbm-tune-v1-20261130T022311Z (D-019): the main change is
   # feature_fraction 0.2 (column subsampling).
   head_params:
     small_suffices: {num_leaves: 31, min_child_samples: 40, feature_fraction: 0.2, lambda_l2: 10.0}
     medium_suffices: {num_leaves: 31, min_child_samples: 40, feature_fraction: 0.2, lambda_l2: 1.0}
   # Each head is the mean of this many LightGBMs with seeds seed, seed+1, ... (D-020).
-  # Chosen by training/tune_seeds.py (run sprout-lgbm-tune-v1-seeds-20261130T023055Z).
+  # Chosen by training/experiments/tune_seeds.py (run sprout-lgbm-tune-v1-seeds-20261130T023055Z).
   n_seeds: 5
   # D-022: append the kNN outcome features configured under `knn:` (ks, chunk_rows).
   use_knn: true
 
 lgbm_tune:
-  # training/tune_lgbm.py: regularisation grid per head. Each config is fit on
+  # training/experiments/tune_lgbm.py: regularisation grid per head. Each config is fit on
   # train (early stopping on a train slice) and ranked by raw AUC on the
   # `select_on` splits; eval is scored only for the winner and the current config.
   run_name: sprout-lgbm-tune-v1
@@ -153,13 +153,13 @@ lgbm_tune:
     min_child_samples: [40, 150, 400]
     feature_fraction: [0.2, 0.5]
     lambda_l2: [1.0, 10.0]
-  # training/tune_seeds.py (D-020): ensemble sizes to compare, and
+  # training/experiments/tune_seeds.py (D-020): ensemble sizes to compare, and
   # pick the smallest whose select AUC is within this of the best (latency).
   seed_counts: [1, 3, 5, 10]
   seed_auc_tolerance: 0.001
 
 onnx_router:
-  # training/onnx_router.py: bring the D-016 router's routing latency down.
+  # training/export/onnx_router.py: bring the D-016 router's routing latency down.
   # The encoder is exported to ONNX (fp32 and dynamic int8) and run with
   # onnxruntime on CPU; shorter routing inputs are tried as well. Train rows are
   # embedded with torch (any faithful encoder will do for training); calibration,
@@ -180,7 +180,7 @@ onnx_router:
   latency_samples: 200
 
 ceiling:
-  # training/ceiling.py: how predictable is a tier model's pass/fail at all?
+  # training/experiments/ceiling.py: how predictable is a tier model's pass/fail at all?
   # Predict it from the OTHER SPROUT models' outcomes on the same prompt (13 models,
   # the tier model itself excluded). A prompt-only router sees less than this, so it
   # is a practical ceiling for router AUC on these labels (docs/13 §12).
@@ -189,7 +189,7 @@ ceiling:
   bootstrap_resamples: 1000
 
 knn:
-  # training/knn_router.py: nearest-neighbour outcome features for the router.
+  # training/experiments/knn_router.py: nearest-neighbour outcome features for the router.
   # For each prompt, the k most similar TRAIN prompts (routing embedding, cosine)
   # and how often T1 / T2 / T3 passed on them. Train rows use leave-one-out
   # neighbours; held-out rows search all train rows. Experiment only: the
@@ -204,7 +204,7 @@ knn:
   select_on: selection
 
 postgen:
-  # training/postgen.py: post-generation confidence (stage 6, docs/04). After a tier
+  # training/experiments/postgen.py: post-generation confidence (stage 6, docs/04). After a tier
   # model has answered, predict whether THAT answer suffices (score >= sufficient_score)
   # from the prompt (the router's inputs), the answer text and an embedding of its end.
   # Answers are SPROUT's own generations; no logprobs (SPROUT has none).
@@ -230,7 +230,7 @@ postgen:
   bootstrap_resamples: 1000
 
 live_check:
-  # training/live_check.py: run real eval prompts through the real models on
+  # training/experiments/live_check.py: run real eval prompts through the real models on
   # OpenRouter, grade them with an independent judge, and score the router.
   # Diagnostic only (D-012); the benchmark harness (V0-M9) is the real number.
   run_name: live-check-v1
@@ -254,7 +254,7 @@ live_check:
   cache_dir: training/cache/live
 
 label_pilot:
-  # training/label_pilot.py: our own T1/T2 answers (with token logprobs) and our
+  # training/experiments/label_pilot.py: our own T1/T2 answers (with token logprobs) and our
   # judge's grades on SPROUT prompts, to check whether SPROUT's labels transfer to
   # our models + judge before paying to label new prompts (docs/13 §13).
   # Transport settings (base_url, key, timeout, retries, judge) come from live_check.
@@ -280,7 +280,7 @@ label_pilot:
   cache_dir: training/cache/label_pilot
 
 jev_eval:
-  # training/jev_eval.py: Jev (System One) as the router vs our classifier vs
+  # training/experiments/jev_eval.py: Jev (System One) as the router vs our classifier vs
   # both combined, on the same calibration/selection/eval rows. Tier outcomes
   # come from SPROUT, so only Jev is called — no tier-model answers needed.
   run_name: jev-eval-v1

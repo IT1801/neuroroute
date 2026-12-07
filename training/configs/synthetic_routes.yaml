@@ -1,4 +1,4 @@
-# Synthetic prompts for routes SPROUT cannot label (training/build_route_dataset.py).
+# Synthetic prompts for routes SPROUT cannot label (training/data/build_route_dataset.py).
 # DRAFT — pending user review. Hand-written templates, filled from the slot lists below.
 #
 # A template is either a string, or {text, slots} where `slots` overrides global slot

@@ -50,7 +50,7 @@ because breaking it costs something specific.
 | Errors are typed; never `except Exception: pass` | See `core/errors.py` taxonomy |
 | Tool failures become `ToolResult(ok=False)`, not exceptions | The model needs to be told the tool failed |
 | Parallel DAG nodes use `asyncio.TaskGroup` | Parallel tool prefetch is the entire latency argument for tools-over-RAG |
-| Structured logging only (JSONL) | Logs are read by `bench/report.py` and the V1 training pipeline |
+| Structured logging only (JSONL) | Logs are read by `bench/reporting/report.py` and the V1 training pipeline |
 
 ## Design invariants — don't "fix" these
 

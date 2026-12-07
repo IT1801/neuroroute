@@ -6,7 +6,7 @@
 #   {"model": ..., "questions": {name: {"type": "choice", "instructions": ...,
 #    "criteria": {label: description}}}, "state": {...}}
 #
-# Four context levels, evaluated by training/jev_eval.py. Pass rates quoted
+# Four context levels, evaluated by training/experiments/jev_eval.py. Pass rates quoted
 # below are measured on SPROUT's TRAIN split only (rows no tier solves excluded),
 # so nothing here is derived from calibration, selection or eval rows.
 

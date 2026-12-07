@@ -165,28 +165,30 @@ neuroRoute/
 │   ├── manifest.json                manifest committed
 │   └── heads/
 │
-├── training/                        ── NOT SHIPPED ──
-│   ├── prepare.py                   traces → dataset
-│   ├── label_outcomes.py            tier replay → oracle labels (also baseline B3)
-│   ├── synthesize.py                fill low-difficulty/high-risk quadrant
-│   ├── train_heads.py
-│   ├── calibrate.py                 temperature / isotonic + ECE
-│   ├── evaluate.py
-│   ├── export.py                    → artifacts/ + manifest entry
-│   └── configs/                     training hyperparameters
+├── training/                        ── NOT SHIPPED ── (layout: D-039)
+│   ├── settings.py                  typed training config, REPO_ROOT
+│   ├── configs/                     training YAML + the frozen judge prompt
+│   ├── data/                        prepare_sprout, clean, exact_match,
+│   │                                build_route_dataset, export_replay_subset
+│   ├── features/                    embed (encoder cache), features (hand), knn
+│   ├── models/                      train_lgbm (the router), train_tier, train_route_models,
+│   │                                router (loads a trained run)
+│   ├── export/                      export_router → neutral artifact, onnx_router,
+│   │                                verify_router_export (acceptance gates)
+│   ├── jev/                         V2: jev_probe, jev_router_eval, jev_verifier_eval
+│   ├── experiments/                 finished studies kept for the record (README.md lists
+│   │                                the decision each one backs)
+│   └── cache/                       SPROUT + embeddings (gitignored)
 │
-├── bench/                           ── NOT SHIPPED ──
-│   ├── run.py                       harness entry point
-│   ├── report.py                    tables
-│   ├── charts.py                    the five charts
-│   ├── judge.py                     LLM judge, frozen prompt
-│   ├── baselines/                   b0_always_large … b3_oracle
-│   ├── scoring/                     exact.py, contains.py, rubric.py
-│   ├── stats.py                     bootstrap CIs
-│   └── datasets/
-│       ├── splits/                  train/ calibration/ eval/
-│       ├── subsets/                 multimodal/ adversarial/
-│       └── corpus/                  doc_search corpus
+├── bench/                           ── NOT SHIPPED ── (layout: D-039)
+│   ├── core/                        contracts, settings, env (per-run state), stats, dataset
+│   ├── runners/                     run (entry point: python -m bench.runners.run), pipeline
+│   │                                (seam to src/), live (OpenRouter client), judge,
+│   │                                eval_detectors
+│   ├── reporting/                   metrics, report (tables), charts, spotcheck
+│   ├── baselines/                   always, direct, random_router
+│   ├── scoring/                     exact.py (GSM8K numbers, ARC letters)
+│   └── datasets/                    build_public.py, public/ (frozen D-037 set), subsets/
 │
 ├── tests/
 │   ├── conftest.py
@@ -200,18 +202,18 @@ neuroRoute/
 ├── cassettes/                       recorded external calls
 ├── runs/                            benchmark output (gitignored)
 │
-├── deploy/
-│   ├── Dockerfile                   multi-stage, runtime extras only
-│   ├── Dockerfile.train             includes torch
-│   ├── docker-compose.yaml          local stack
-│   ├── k8s/                         deployment, service, hpa, configmap
-│   └── observability/               prometheus rules, grafana dashboards
+├── deploy/                          what the container is built from (D-028, D-039)
+│   ├── docker/                      Dockerfile, .dockerignore (copied to the staged root)
+│   ├── cloudrun/cloudrun.env        project, region, service, secrets (names only)
+│   ├── replay/  runs/               build inputs (gitignored, scripts/stage_space.sh)
+│   └── space/                       the staged build context (gitignored)
 │
-├── scripts/
-│   ├── probe_jev_latency.py         V1-M0 — the gate
-│   ├── seed_corpus.py
-│   ├── replay_trace.py              re-run one trace for debugging
-│   └── check_prices.py              warn when models.yaml is stale
+├── scripts/                         shell entry points used by make and CI
+│   ├── stage_space.sh               stage deploy/space for docker / Cloud Run
+│   ├── deploy_cloudrun.sh           Cloud Build + Cloud Run deploy
+│   ├── smoke_test.sh                post-deploy checks
+│   ├── upload_build_inputs.sh       push router / replay / reports to the bucket
+│   └── fetch_build_inputs.sh        CI pulls them back
 │
 ├── .github/
 │   ├── workflows/
@@ -228,7 +230,6 @@ neuroRoute/
 ├── Makefile                         the commands anyone needs
 ├── .env.example                     names only, never values
 ├── .gitignore
-├── .dockerignore
 ├── .pre-commit-config.yaml
 ├── CLAUDE.md
 ├── context.md

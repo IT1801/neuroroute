@@ -381,7 +381,7 @@ P(cheapest sufficient tier ≤ t) ≥ τ. Higher τ routes up more. The τ sweep
 cost/quality curve against always-T1/T2/T3 and the oracle, using SPROUT's real per-model
 scores and token counts with prices from `config/base/models.yaml`.
 
-**Cleaning** (`training/clean.py`, keys under `cleaning:` in the config). The estimator
+**Cleaning** (`training/data/clean.py`, keys under `cleaning:` in the config). The estimator
 sees `router_text`; the raw `prompt` is kept beside it.
 
 | Problem found in SPROUT | Fix | Applies to |
@@ -434,9 +434,9 @@ not yet translate into reliably cheaper targets.
 **Not yet included:** the stage-2 `Signals` features (§5); stage 2 isn't built yet.
 
 ```
-python -m training.prepare_sprout   # parquet -> training/cache/sprout_labels.parquet
-python -m training.embed            # bge-small embeddings + near-dup mask, cached
-python -m training.train_tier       # train, calibrate, evaluate, export
+python -m training.data.prepare_sprout   # parquet -> training/cache/sprout_labels.parquet
+python -m training.features.embed            # bge-small embeddings + near-dup mask, cached
+python -m training.models.train_tier       # train, calibrate, evaluate, export
 ```
 
 Outputs: `runs/<run_id>/report.json`, `reliability.png`, `cost_quality.png` (gitignored),
@@ -475,11 +475,11 @@ always-T3 quality barely moves (≈ $2.30 / $2.65 per 1k for both GBM and TF-IDF
 those targets cost is dominated by T3 escalations, and differences of this size are within
 the grid-selection noise noted above.
 
-### The router: LightGBM heads (`training/train_lgbm.py`, D-016 → D-018)
+### The router: LightGBM heads (`training/models/train_lgbm.py`, D-016 → D-018)
 
 Per head, a LightGBM over the bge-small embedding of the first
 `encoder.routing_max_seq_length` = 128 tokens (D-017) plus the 11 hand features in
-`training/features.py`. There is no TF-IDF input (D-018). Early stopping uses a 10 %
+`training/features/features.py`. There is no TF-IDF input (D-018). Early stopping uses a 10 %
 stratified slice of **train**. Isotonic calibration is fit on `calibration`, knobs are
 chosen on `selection`, and scores are reported on `eval`. The reference baseline is
 `lr_emb`, logistic regression on the same embedding.
@@ -489,17 +489,17 @@ Config: `lgbm:` in `training/configs/sprout_tier.yaml` (`n_estimators`, `learnin
 `lambda_l2`, `early_stopping_rounds`, `early_stopping_fraction`, `latency_samples`,
 `latency_budget_p95_ms`, `head_params`). `head_params` holds per-head overrides of
 `num_leaves`, `min_child_samples`, `feature_fraction`, `bagging_fraction`, `lambda_l2` and
-`learning_rate`, set by `training/tune_lgbm.py` (config `lgbm_tune:` with `run_name`,
+`learning_rate`, set by `training/experiments/tune_lgbm.py` (config `lgbm_tune:` with `run_name`,
 `select_on` and `grid`). The tuner ranks settings on calibration + selection, never on
 eval (D-019).
 
 Artifact: `artifacts/heads/<run>/lgbm.joblib` = `{heads: {small_suffices, medium_suffices}
 → calibrated LightGBM, encoder, routing_max_seq_length, hand_features}`. Load it with
-`training.router.LgbmRouter(cfg, run_id, target="99%")`: `.probs(texts)` and
+`training.models.router.LgbmRouter(cfg, run_id, target="99%")`: `.probs(texts)` and
 `.route_one(text)`.
 
 Each head averages `lgbm.n_seeds` = 5 LightGBMs with consecutive seeds (`SeedEnsemble`,
-D-020); `training/tune_seeds.py` chooses the count on calibration + selection
+D-020); `training/experiments/tune_seeds.py` chooses the count on calibration + selection
 (`lgbm_tune.seed_counts`, `lgbm_tune.seed_auc_tolerance`).
 
 Current run `sprout-lgbm-v5-seeds-20261130T023400Z`: AUC 0.797 / 0.799 (small / medium),
@@ -509,14 +509,14 @@ p50 and 27.3 ms p95. Numbers and history are in D-016 to D-020.
 There is no retrieval head: RAG is the `doc_search` tool (D-001).
 
 The 512-token embeddings are used only for near-duplicate removal. The router's
-128-token embeddings come from `training.embed.routing_embeddings` and are cached like
+128-token embeddings come from `training.features.embed.routing_embeddings` and are cached like
 the full-length file.
 
 **macOS gotcha:** LightGBM and torch each load their own `libomp`. A multi-threaded torch
 op in the same process after LightGBM has trained deadlocks in the OpenMP join barrier.
 The latency check sets `torch.set_num_threads(1)` and runs last, after the report is saved.
 
-### Routing latency (`training/onnx_router.py`)
+### Routing latency (`training/export/onnx_router.py`)
 
 Tries to bring D-016's routing p95 under 20 ms. The encoder is exported to ONNX
 (`torch.onnx.export(dynamo=True)`; the legacy exporter segfaults with torch 2.15 on macOS)
@@ -546,7 +546,7 @@ Run `sprout-onnx-v1-20261130T014644Z`, eval n = 5,526, M1 CPU, one thread, 200 r
 - The router heads add about 2.5 ms (hand features + 2 LightGBM + calibration). TF-IDF was
   in this path when it was measured; it was removed by D-018 (about 1.2 ms less).
 
-### How high can router AUC go? (`training/ceiling.py`, `training/knn_router.py`)
+### How high can router AUC go? (`training/experiments/ceiling.py`, `training/experiments/knn_router.py`)
 
 **Ceiling** (run `sprout-ceiling-v1-20261203T210418Z`, filtered eval n = 5,526, bootstrap
 95 % CI). Each head's label is predicted from the outcomes of the *other 13* SPROUT models
@@ -586,7 +586,7 @@ Two-step routing (knobs on selection, scored on eval): 98 % target met at $1.84 
 gap between 0.80 and the 0.89 ceiling is the information only a generation (or other
 models' generations) contains. Post-generation confidence (stage 6) is where that lives.
 
-### Post-generation answer check (`training/postgen.py`, stage 6)
+### Post-generation answer check (`training/experiments/postgen.py`, stage 6)
 
 The router's v6 kNN version (D-022) reaches 0.802 / 0.809 eval AUC. The ceiling study puts
 the labels' predictable part near 0.89 / 0.91, and most of the gap is information that
@@ -634,7 +634,7 @@ trusted. Logprobs (docs/04 signal 2) are not included yet; SPROUT has none.
 curve on v5 features, 2026-12-04: 0.761 at 2.5k → 0.797 at 25k on eval, small head). Public
 routing datasets grade other models with other judges, so they can't be merged as labels.
 More data means labelling prompts with our own T1/T2 and our judge. Before paying for
-that, `training/label_pilot.py` labels prompts SPROUT has already labelled and compares the
+that, `training/experiments/label_pilot.py` labels prompts SPROUT has already labelled and compares the
 two.
 
 **What it does.** 2,000 prompts are drawn from calibration + selection, stratified by

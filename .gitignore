@@ -7,6 +7,6 @@ runs/
 *.pdf
 .claude/worktrees/
 
-# Staged Docker/Space build (deploy/stage_space.sh)
+# Staged Docker/Space build (scripts/stage_space.sh)
 deploy/space/
 deploy/replay/

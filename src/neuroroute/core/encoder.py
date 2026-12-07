@@ -13,7 +13,7 @@ Contract for `encode`:
 
 Embed once (Q-A2-11): the estimator stage embeds each query ONCE (`QueryEmbedder`, the
 trained router) and hands the `QueryEmbedding` to the risk / tool detectors and the tier
-heads. The embedded text is the router's cleaned `router_text` (training/clean.py rules:
+heads. The embedded text is the router's cleaned `router_text` (training/data/clean.py rules:
 boilerplate prefixes stripped, whitespace collapsed, long "...Question: q" reordered
 question-first), not the raw query; `QueryEmbedding.text` carries exactly what was encoded.
 """

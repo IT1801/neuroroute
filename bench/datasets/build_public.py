@@ -4,7 +4,7 @@ User decisions 2026-12-07: four public datasets, 75 prompts each (300), fixed se
 GSM8K and ARC-Challenge graded by exact match (one answer-format line added to the
 prompt), TruthfulQA and Natural Questions graded by the Haiku judge against the gold
 answers. Rows are ordered so that the first 40 (10 per dataset) are the pilot slice:
-`python -m bench.run --items <file> --limit 40`.
+`python -m bench.runners.run --items <file> --limit 40`.
 
 Run once:  python -m bench.datasets.build_public
 Output:    bench/datasets/public/public_eval_300.jsonl (+ manifest.json). Never rebuild it

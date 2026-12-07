@@ -8,7 +8,7 @@ repo's config/base. Environment overrides (never secrets in YAML):
   NEUROROUTE_ROUTER_DIR   runtime.estimator.router_dir (the neutral router artifact)
 
 At boot the planner's knob pair (a, b) is resolved from the router artifact's router.json
-(`two_step_targets`, copied from the run's report.json by training/export_router.py), so
+(`two_step_targets`, copied from the run's report.json by training/export/export_router.py), so
 the thresholds in force are exactly the ones that run selected.
 """
 

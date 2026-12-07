@@ -7,10 +7,10 @@ cost as billed; latency measured (for a cached response, the original call's lat
 
 from __future__ import annotations
 
-from bench.contracts import BenchItem, ItemOutcome
-from bench.env import RunEnv
-from bench.judge import grade
-from bench.settings import Mode
+from bench.core.contracts import BenchItem, ItemOutcome
+from bench.core.env import RunEnv
+from bench.core.settings import Mode
+from bench.runners.judge import grade
 
 
 async def answer_direct(item: BenchItem, tier: str, policy: str, env: RunEnv) -> ItemOutcome:

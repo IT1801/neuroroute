@@ -260,7 +260,7 @@ class JevRouterPipeline(_Strict):
 
 class JevRouterConfig(_Strict):
     model: str
-    # Offline evaluation only (training/jev_router_eval.py): the pipeline uses `pipeline`.
+    # Offline evaluation only (training/jev/jev_router_eval.py): the pipeline uses `pipeline`.
     timeout_s: float
     max_retries: int
     concurrency: int
@@ -327,7 +327,7 @@ class ReplayConfig(_Strict):
 
 
 class EstimatorConfig(_Strict):
-    """The trained router, served from the neutral artifact (training/export_router.py)."""
+    """The trained router, served from the neutral artifact (training/export/export_router.py)."""
 
     run_id: str  # the source run; must match router.json `source_run_id`
     router_dir: str  # artifact directory, relative to data_root; env NEUROROUTE_ROUTER_DIR wins

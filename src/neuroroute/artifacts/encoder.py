@@ -1,9 +1,9 @@
 """ONNX TextEncoder (onnxruntime + tokenizers). No PyTorch, no transformers.
 
 Reproduces sentence-transformers' bge-small pipeline the router was trained with
-(training/embed.py): lowercase the text (`do_lower_case`), tokenize with the model's
+(training/features/embed.py): lowercase the text (`do_lower_case`), tokenize with the model's
 tokenizer.json, truncate to `max_seq_length` tokens, run the encoder, take the CLS vector,
-L2-normalise. The ONNX graph is the CLS-output export from training/onnx_router.py.
+L2-normalise. The ONNX graph is the CLS-output export from training/export/onnx_router.py.
 """
 
 from __future__ import annotations

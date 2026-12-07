@@ -1,4 +1,4 @@
-# Route dataset: prompt -> best route (training/build_route_dataset.py).
+# Route dataset: prompt -> best route (training/data/build_route_dataset.py).
 # DRAFT — pending user review. Design choices made with the user on 2026-12-06:
 #   label rule   cheapest model within `margin` of the best score on that prompt
 #   scores       exact match where checkable (MATH, MMLU-Pro), else SPROUT's stored judge

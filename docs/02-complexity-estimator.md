@@ -126,7 +126,7 @@ This is not a reason to drop V2. It is a reason to put the architecture around i
   is restricted to T2/T3 routing decisions, where 500 ms against a 2.5 s budget is fine,
   and V0/V1 handle the fast path.
 
-## Evaluating Jev against our trained router (`training/jev_eval.py`)
+## Evaluating Jev against our trained router (`training/experiments/jev_eval.py`)
 
 Ready to run the day access arrives: set `JEV_BASE_URL` and `JEV_API_KEY` in `.env`.
 Jev answers `small_suffices` / `medium_suffices` in one call per prompt; its P(yes) goes
@@ -326,7 +326,7 @@ real finding worth reporting rather than hiding.
 **Code.** `pipeline/signals/lexicon.py` holds the rules. `pipeline/estimator/heuristic.py`
 holds `HeuristicRiskAssessor` (implements `RiskAssessor`) and `HeuristicToolPredictor`
 (implements `ToolPredictor`). Both use the router's encoder (`BAAI/bge-small-en-v1.5`, CLS vector, L2-normalized),
-served with onnxruntime from the `training/onnx_router.py` export behind a `TextEncoder`
+served with onnxruntime from the `training/export/onnx_router.py` export behind a `TextEncoder`
 protocol. There is no torch at runtime. The caller may pass a precomputed `embedding`, so
 the estimator encodes once for both detectors. Both compare that embedding with
 example prompts by cosine similarity, taking the mean of the top-k. Each detector emits one
@@ -356,7 +356,7 @@ for that tool matches. `p_examples` is
 Comparing against the other tools as well as the "no tool needed" examples (user decision)
 stops nearest examples from firing for several tools at once.
 
-**Evaluation.** Run `PYTHONPATH=src:. python -m bench.eval_detectors [--misses]` on
+**Evaluation.** Run `PYTHONPATH=src:. python -m bench.runners.eval_detectors [--misses]` on
 `bench/datasets/subsets/{tools,risk}/`. It prints per-tool precision and recall and a risk
 confusion matrix, all labelled *unreviewed draft data, not a result* until the data is
 reviewed.

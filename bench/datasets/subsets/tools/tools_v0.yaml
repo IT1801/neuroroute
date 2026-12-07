@@ -1,6 +1,6 @@
 # DRAFT — pending user review
 #
-# Labelled tool-detection test set for V0 (bench/eval_detectors.py). Hand-written,
+# Labelled tool-detection test set for V0 (bench/runners/eval_detectors.py). Hand-written,
 # unreviewed. Labels are the set of tools a good answer needs ([] = no tool).
 # None of these prompts appear in config/base/tool_examples.yaml.
 # Counts: 20 calculator-only, 12 clock-only, 12 doc_search-only, 14 web_search-only,

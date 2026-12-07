@@ -225,7 +225,7 @@ showing SPROUT's grades disagree with our own judge on a sample of our benchmark
 
 **Date:** 2026-11-29 · **Status:** Accepted
 
-The tier head (`training/train_tier.py`) is trained now, before V0-M9. D-007 orders the
+The tier head (`training/models/train_tier.py`) is trained now, before V0-M9. D-007 orders the
 benchmark first so that we do not tune by vibes.
 
 **Why the deviation is acceptable:** the work lives entirely in `training/` (not shipped,
@@ -273,7 +273,7 @@ becomes available.
 once wired into `pipeline/`)
 
 The design plan (plan.pdf, "Complexity and risk estimator") specifies one LightGBM per head
-over the 384-d bge-small embedding plus cheap hand features. `training/train_lgbm.py`
+over the 384-d bge-small embedding plus cheap hand features. `training/models/train_lgbm.py`
 trains it on the same filtered SPROUT splits as v5 (run `sprout-lgbm-v1-20261129T230925Z`,
 eval n = 5,526, knobs chosen on `selection`):
 
@@ -311,7 +311,7 @@ The D-016 router embeds `router_text` truncated to **128 tokens**
 near-duplicate removal, so splits are unchanged. Served with torch on CPU, one thread, on
 the M1 for now; the ONNX exports stay as the candidate for the deployment CPU.
 
-**Evidence:** `training/onnx_router.py` (run `sprout-onnx-v1-20261130T014644Z`) and the
+**Evidence:** `training/export/onnx_router.py` (run `sprout-onnx-v1-20261130T014644Z`) and the
 retrained heads (run `sprout-lgbm-v2-route128-20261130T020654Z`), eval n = 5,526:
 
 | Router (LightGBM, emb + hand + TF-IDF prob) | AUC small | AUC medium | ECE small | ECE medium |
@@ -371,7 +371,7 @@ vs eval 0.78). The accuracy cost is 0.003 / 0.011 AUC.
 **Removed with it:** `training/train_improved.py` (TF-IDF stacking and difficulty
 regression; superseded by D-016). Its `improve:` config and the `tfidf:` config are gone.
 `train_tier.py` keeps only the embedding linear probe. `live_check` and `jev_eval` now load
-the LightGBM artifact through `training/router.py`.
+the LightGBM artifact through `training/models/router.py`.
 
 **Watch:** this router's train AUC is 0.90 / 0.95 against 0.79 on eval. That is more
 overfitting than the D-017 router, which stopped early at 17–156 trees. Regularisation
@@ -385,7 +385,7 @@ AUC is worth a measurable cost saving.
 
 **Date:** 2026-11-30 · **Status:** Accepted
 
-`training/tune_lgbm.py` searched 36 regularisation settings per head (`num_leaves` 7/15/31,
+`training/experiments/tune_lgbm.py` searched 36 regularisation settings per head (`num_leaves` 7/15/31,
 `min_child_samples` 40/150/400, `feature_fraction` 0.2/0.5, `lambda_l2` 1/10). Settings
 were ranked by raw AUC on calibration + selection (5,254 rows); eval was never used to
 choose. Winners went into `lgbm.head_params`. The main change is `feature_fraction` 0.5 →
@@ -420,12 +420,12 @@ underfitting), or a larger early-stopping slice. Do not tighten regularisation f
 **Date:** 2026-11-30 · **Status:** Accepted
 
 Each head is now the mean of `lgbm.n_seeds` = 5 LightGBMs (seeds 13–17), isotonic-calibrated
-on the average (`SeedEnsemble` in `training/train_lgbm.py`). Each seed changes LightGBM's
+on the average (`SeedEnsemble` in `training/models/train_lgbm.py`). Each seed changes LightGBM's
 row and column sampling **and** which train rows form the early-stopping slice. Across 10
 seeds, early stopping chose 265–580 trees (small head) and 74–427 (medium head). That spread
 is the variance being averaged out.
 
-**Choosing K** (`training/tune_seeds.py`, run `sprout-lgbm-tune-v1-seeds-20261130T023055Z`):
+**Choosing K** (`training/experiments/tune_seeds.py`, run `sprout-lgbm-tune-v1-seeds-20261130T023055Z`):
 raw AUC on calibration + selection for K = 1, 3, 5, 10, keeping the smallest K within 0.001
 of the best. The small head chose 5 (0.7895 → 0.7934) and the medium head chose 3 (0.8011 →
 0.8052; K = 5 scores 0.8048). One shared K = 5 is used. Eval was not used to choose.
@@ -478,13 +478,13 @@ simulated mode goes in a report or the submission.
 
 Add 14 kNN outcome features (mean T1/T2/T3 pass and `difficulty_frac` over the 10 / 50 /
 200 most similar train prompts, plus similarities) to the D-020 router. Evidence in
-[13 §12](13-model-architecture.md#how-high-can-router-auc-go-trainingceilingpy-trainingknn_routerpy):
+[13 §12](13-model-architecture.md#how-high-can-router-auc-go-trainingexperimentsceilingpy-trainingexperimentsknn_routerpy):
 eval AUC 0.797 → 0.802 (small) and 0.799 → 0.805 (medium), small-head ECE 0.046 → 0.032,
 +1.2 ms per request. The ceiling run puts a practical limit near 0.89 / 0.91, so 0.85
 needs more than router features.
 
-Code: `training/knn.py` (index + features), `lgbm.use_knn`, the index saved in the router
-artifact and used by `training/router.py`. Artifacts before v6 load without it.
+Code: `training/features/knn.py` (index + features), `lgbm.use_knn`, the index saved in the router
+artifact and used by `training/models/router.py`. Artifacts before v6 load without it.
 
 **Cost:** the train index (25K × 384 float32, ~38 MB) and its outcome table
 ship with the router artifact. Every retrain rebuilds it. New train data changes the
@@ -497,7 +497,7 @@ hold on real traffic, where neighbours from SPROUT may not be similar.
 
 ## D-023 — Stage 6 includes a learned post-generation answer check (proposed)
 
-**Date:** 2026-12-04 · **Status:** Proposed. Experiment only (`training/postgen.py`); nothing
+**Date:** 2026-12-04 · **Status:** Proposed. Experiment only (`training/experiments/postgen.py`); nothing
 in the pipeline uses it yet.
 
 After a tier model answers, a LightGBM over the router's prompt features plus answer
@@ -509,7 +509,7 @@ It would be one input to confidence fusion (docs/04), next to logprobs, which it
 **Not yet shown:** that it lowers cost. In SPROUT simulation the hybrid policy (router decides
 whether to try T1, the check decides whether to keep the answer) ties the router at the 98 %
 target ($2.15 / 1k). At 99 % it costs $2.88 instead of $3.24 but misses by 0.1 pt
-([13 §12](13-model-architecture.md#post-generation-answer-check-trainingpostgenpy-stage-6)).
+([13 §12](13-model-architecture.md#post-generation-answer-check-trainingexperimentspostgenpy-stage-6)).
 
 **Before accepting:** re-measure on our own live answers (`live_check`, real provider, real
 judge), with logprobs added, because SPROUT's generations are not ours.
@@ -652,7 +652,7 @@ The agents' remaining smaller recommendations were accepted as a batch on the sa
 - **Judge.** `max_tokens` went from 400 to 1000, because some Haiku replies were empty at the
   limit. An empty reply is re-sent once (`judge.empty_retries: 1`). If it is still empty, the
   item stays unscored and is reported as unscored. The judge prompt and model are unchanged.
-  `max_tokens` now differs from `training/live_check.py`.
+  `max_tokens` now differs from `training/experiments/live_check.py`.
 - **Rate limit.** In the first live run, 98 of the B0 calls hit OpenRouter's new-account limit
   of 20 requests per minute for gpt-4o. A pipeline call was also rate-limited on 8 of the 472
   NeuroRoute requests. Only B0 was re-run, at concurrency 1, and its rows were merged into
@@ -689,7 +689,7 @@ optimistic. The current setting simulated to 0.632, matching the real 0.630.
 - With a = 0.99 and b = 0.95, the simulation gave 0.701 at 0.68× GPT-4o's cost.
 - A random router with the same tier mix scored 0.676.
 
-**Held-out check.** The 64 sampled prompts not used for tuning (`bench.run --offset 236`), run
+**Held-out check.** The 64 sampled prompts not used for tuning (`bench.runners.run --offset 236`), run
 on B0 and NeuroRoute without escalation. At this size the 95 % CI is about ±0.08, so the check
 can show "no significant difference from GPT-4o" but cannot prove "better".
 
@@ -767,7 +767,7 @@ Candidate fixes, none of them tested:
   Replay and simulated stay open. Live is rate limited to 10 per minute and 100 per day across
   all visitors (`config/base/api.yaml`). The OpenRouter key's credit limit is the hard stop.
 - **Replay data:** a 1 MB extract with the 300 benchmark prompts and the 4 model columns the
-  runtime reads (`training/export_replay_subset.py`). It replaces the 589 MB SPROUT files in
+  runtime reads (`training/data/export_replay_subset.py`). It replaces the 589 MB SPROUT files in
   the image. The query box shows example prompts from it plus a greeting.
 - **Router artifact (171 MB):** uploaded with the Space files (`hf upload` stores it as
   LFS/Xet), not added to the GitHub repo.
@@ -796,7 +796,7 @@ in the API, passcode-gated live mode, the replay extract.
   are mounted as env vars, not set as plain env vars.
 - **Streams:** request timeout 3600 s. The UI's EventSource reconnects when Cloud Run cuts a
   stream, and the server re-sends `hello`.
-- **Staging:** `deploy/stage_space.sh` writes `.gcloudignore` (so the upload does not
+- **Staging:** `scripts/stage_space.sh` writes `.gcloudignore` (so the upload does not
   inherit `.gitignore`, which ignores the router and replay data) and no longer writes the
   HF Space card.
 
@@ -808,7 +808,7 @@ in the API, passcode-gated live mode, the replay extract.
 
 **Status:** recorded 2026-12-06 (user decision to record it). The test ran 2026-11-29.
 
-**What was tested.** `training/jev_eval.py` asked Jev the two routing questions
+**What was tested.** `training/experiments/jev_eval.py` asked Jev the two routing questions
 (`small_suffices`, `medium_suffices`) for 900 held-out SPROUT prompts (300 each for
 calibration, selection and eval), at three context levels. Its P(yes) was calibrated and
 scored exactly like our router's. Run: `runs/laya-eval-20261129T183055Z`.
@@ -850,8 +850,8 @@ design that was tested.
 - **Auth:** Workload Identity Federation, no stored key. The provider accepts only
   `repository == IT1801/neuroroute` and `ref == refs/heads/main`. The deployer service
   account has the four narrow grants listed in docs/15.
-- **Smoke test after deploy** (`deploy/smoke_test.sh`): free requests only.
-- **One settings file:** `deploy/cloudrun.env` feeds the scripts, the Makefile and CI.
+- **Smoke test after deploy** (`scripts/smoke_test.sh`): free requests only.
+- **One settings file:** `deploy/cloudrun/cloudrun.env` feeds the scripts, the Makefile and CI.
 
 **Known gap.** `docs/` is in the image (the `doc_search` tool reads it), so a docs-only push
 leaves the deployed `doc_search` corpus stale until the next code push or a manual run.
@@ -901,7 +901,7 @@ output, skip the T3 verifier when it cannot change the answer.
 pointed out the project never had Jev API access; the run logs confirm it.
 
 **What D-030 got wrong.** It says "asked Jev" and that Q-002 was resolved because access was
-obtained. Neither is true. `training/jev_eval.py` has three backends (`jev`, `laya`,
+obtained. Neither is true. `training/experiments/jev_eval.py` has three backends (`jev`, `laya`,
 `startlux`); the hosted `jev` backend was never run. The two real runs:
 
 | Run | Model that actually answered | Where |
@@ -976,7 +976,7 @@ asks six questions (config/base/jev_router.yaml): difficulty (trivial…expert, 
 current_time_or_date / live_web_info), needs_computation, needs_document_lookup,
 needs_verification, with our three tier models' measured SPROUT pass rates and prices in
 `state.routing_context`. Answers map to a route in pipeline order (risk first, D-003); the
-tier knobs (a, b) are chosen on calibration per cost budget (training/jev_router_eval.py).
+tier knobs (a, b) are chosen on calibration per cost budget (training/jev/jev_router_eval.py).
 
 **Results** (scored on SPROUT's stored answers):
 
@@ -1004,7 +1004,7 @@ V1 stays the default and the deployed behaviour; V2 is now an option per request
 check, 17 % of request time in the D-032 live test. The user then scoped it: **V2 only;
 V1 keeps the LLM verifier.**
 
-**Offline test of Jev as verifier** (`training/jev_verifier_eval.py`,
+**Offline test of Jev as verifier** (`training/jev/jev_verifier_eval.py`,
 `runs/jev-verifier-eval-20261207T110214Z`, 1,168 calls, 1.80 M input tokens ≈ $0.08).
 Jev sees the request and the answer (never the gold answer), as the live verifier does,
 and answers three yes/no questions in one call (config/base/jev_verifier.yaml): correct,
@@ -1058,7 +1058,7 @@ neither router was built or tuned on.
 (test), ARC-Challenge (test), TruthfulQA (generation, validation) and Natural Questions
 (nq_open, validation). GSM8K and ARC get one answer-format line and are graded by exact
 match (`bench/scoring/exact.py`); TruthfulQA and NQ by the Haiku judge against the gold
-answers. Run with `python -m bench.run --mode live --items <file>`; `--chunk N` runs
+answers. Run with `python -m bench.runners.run --mode live --items <file>`; `--chunk N` runs
 every policy on each chunk and stops before the spend cap, so a stopped run stays paired.
 V2 is the bench policy `neuroroute_v2`.
 
@@ -1100,6 +1100,36 @@ p50 4.4 s, p95 10.7 s.
 Because the cutoff was chosen looking at the pilot, those 40 prompts are tuning data
 (`bench/datasets/public/tuning_pilot40.json`). The comparison that counts uses the other
 260 prompts (`--exclude` that file); estimated ≤ $2.90 for V1 + V2 + GPT-4o.
+
+## D-039 — Repository layout: training/, bench/ and deploy scripts grouped by stage
+
+**Status:** accepted 2026-12-07 (user decisions: group by stage; finished experiments kept
+in `training/experiments/`; file paths in earlier entries updated, wording unchanged).
+
+`src/neuroroute/` is unchanged. Thirty flat `training/` scripts and fifteen flat `bench/`
+modules made it hard for a new developer to tell what builds the shipped router from
+what was a one-off study. Files were moved with `git mv` (history kept); every import,
+`python -m` command and path in code, config and docs now uses the new location.
+
+| Old | New |
+|---|---|
+| `training/{prepare_sprout,clean,exact_match,build_route_dataset,export_replay_subset}.py` | `training/data/` |
+| `training/{embed,features,knn}.py` | `training/features/` |
+| `training/{train_lgbm,train_tier,train_route_models,router}.py` | `training/models/` |
+| `training/{export_router,onnx_router,verify_router_export}.py` | `training/export/` |
+| `training/{jev_probe,jev_router_eval,jev_verifier_eval}.py` | `training/jev/` |
+| `training/{ceiling,knn_router,postgen,label_pilot,live_check,tune_lgbm,tune_seeds,jev_eval}.py` | `training/experiments/` |
+| `bench/{contracts,settings,env,stats,dataset}.py` | `bench/core/` |
+| `bench/{run,pipeline,live,judge,eval_detectors}.py` | `bench/runners/` (`python -m bench.runners.run`) |
+| `bench/{report,charts,metrics,spotcheck}.py` | `bench/reporting/` |
+| `deploy/*.sh` | `scripts/` |
+| `deploy/cloudrun.env` | `deploy/cloudrun/cloudrun.env` |
+| `Dockerfile`, `.dockerignore` | `deploy/docker/`; `scripts/stage_space.sh` copies both to the root of the staged build folder |
+
+`training/settings.py` stays at the top of `training/` so `REPO_ROOT` and every cache path
+are unchanged. Run directories under `runs/` keep their names. Local clean-up at the same
+time (not in git): old router weights other than the deployed v6, stub runs, logs, the
+failed first public pilot (`bench-public-pilot-20261207T115939Z`) and old agent worktrees.
 
 ---
 

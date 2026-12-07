@@ -1,7 +1,7 @@
 """Router input features, ported (not imported) from training/{clean,features,knn}.py.
 
-Any change here must be mirrored there; the export verifier (training/verify_router_export.py)
-checks the two produce identical probabilities.
+Any change here must be mirrored there; the export verifier
+(training/export/verify_router_export.py) checks the two produce identical probabilities.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ _WS_RE = re.compile(r"\s+")
 
 @dataclass(frozen=True)
 class RouterTextCleaner:
-    """Produces `router_text` from a raw prompt exactly as training/clean.py TextCleaner."""
+    """Produces `router_text` from a raw prompt exactly as training/data/clean.py TextCleaner."""
 
     prefixes: tuple[re.Pattern[str], ...]
     replacements: tuple[tuple[re.Pattern[str], str], ...]
@@ -130,5 +130,6 @@ class KnnIndex:
 
 
 def router_features(emb: F32, hand: F32, knn: F32 | None) -> F32:
-    """[embedding | hand features | kNN features] (training/train_lgbm.py router_features)."""
+    """[embedding | hand features | kNN features] (training/models/train_lgbm.py
+    router_features)."""
     return np.hstack([emb, hand] if knn is None else [emb, hand, knn])

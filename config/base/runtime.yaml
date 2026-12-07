@@ -54,7 +54,7 @@ replay:
 estimator:
   # The trained router in the neutral format (no training/, no torch at runtime):
   # LightGBM model strings + isotonic JSON + kNN npz + ONNX bge-small encoder.
-  # Produce it with: python -m training.export_router --run <run_id> --data-root <repo> --out <dir>
+  # Produce it with: python -m training.export.export_router --run <run_id> --data-root <repo> --out <dir>
   run_id: sprout-lgbm-v6-knn-20261203T211201Z   # user decision
   router_dir: artifacts/heads/neutral/sprout-lgbm-v6-knn-20261203T211201Z  # under data_root; env NEUROROUTE_ROUTER_DIR overrides
   # Threads per routing call (onnxruntime intra-op and LightGBM predict). Does not change

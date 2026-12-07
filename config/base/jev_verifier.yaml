@@ -3,7 +3,7 @@
 # correct, complete and safe (same checks as the LLM verifier's prompt in models.yaml
 # `verification`); the PASS threshold is set on calibration answers so Jev passes the
 # same share of right answers as the LLM verifier does today (96%); if a Jev call fails,
-# fall back to the LLM verifier. Evaluated offline by training/jev_verifier_eval.py
+# fall back to the LLM verifier. Evaluated offline by training/jev/jev_verifier_eval.py
 # before any pipeline change.
 #
 # Request (POST {JEV_BASE_URL}):

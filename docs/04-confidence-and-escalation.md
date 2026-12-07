@@ -252,7 +252,7 @@ and are not used by this runtime. Numeric values in the YAML were approved by th
 | thresholds.yaml | `planner.tool_probability_threshold` | a predicted tool above this is prefetched (and forces T2 when `tools_force_t2` is true: rule 3) |
 | thresholds.yaml | `planner.tools_force_t2` | `false` (D-026): the router picks the tier even when a tool is predicted; `true` restores the old rule 3 |
 | thresholds.yaml | `planner.router_knob_override.{a,b}` | if set, replaces the knob read from `router_knob_source` (D-026: a = 0.99, b = 0.95) |
-| thresholds.yaml | `planner.router_knob_source.{run_id,target}` | where the two-step knob (a, b) is read from at boot: the router artifact's `router.json` → `two_step_targets[target]` (copied from the run's report.json by training/export_router.py; `run_id` must match) |
+| thresholds.yaml | `planner.router_knob_source.{run_id,target}` | where the two-step knob (a, b) is read from at boot: the router artifact's `router.json` → `two_step_targets[target]` (copied from the run's report.json by training/export/export_router.py; `run_id` must match) |
 | thresholds.yaml | `replay_verifier.sufficient_score` | REPLAY only: the stand-in passes an answer iff its stored SPROUT judge score ≥ this (must equal training's `labels.sufficient_score`) |
 | tiers.yaml | `tiers.T*.max_escalations` | escalation limit when a request starts at that tier |
 | tiers.yaml | `tiers.T*.budget.{max_ms,max_usd,max_tokens}` | per-tier ceilings; escalation lifts the ceilings to the new tier's values (cumulative, never summed) |

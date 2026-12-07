@@ -184,7 +184,7 @@ log.info(f"routing {ctx.request.id} to {tier}")                                 
 ```
 
 One JSONL line per event. Human-readable logs are for humans; our logs are read by
-`bench/report.py` and by the V1 training pipeline.
+`bench/reporting/report.py` and by the V1 training pipeline.
 
 ## Rule 10 — Naming conventions
 

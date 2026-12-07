@@ -81,10 +81,10 @@ class LgbmCfg(_Strict):
     early_stopping_fraction: float
     latency_samples: int
     latency_budget_p95_ms: float
-    # Per-head overrides of the tunable values above (training/tune_lgbm.py).
+    # Per-head overrides of the tunable values above (training/experiments/tune_lgbm.py).
     head_params: dict[str, dict[str, float]]
     n_seeds: int
-    # D-022: append nearest-neighbour outcome features (training/knn.py).
+    # D-022: append nearest-neighbour outcome features (training/features/knn.py).
     use_knn: bool
 
 

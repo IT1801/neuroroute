@@ -63,7 +63,7 @@ class Head:
 
 
 def two_step_choice(p_small: F64, p_medium: F64, knob: Knob) -> NDArray[np.int64]:
-    """0 = T1, 1 = T2, 2 = T3 (training/train_tier.py two_step_choice)."""
+    """0 = T1, 1 = T2, 2 = T3 (training/models/train_tier.py two_step_choice)."""
     return np.where(p_small >= knob.a, 0, np.where(p_medium >= knob.b, 1, 2)).astype(np.int64)
 
 

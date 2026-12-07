@@ -17,7 +17,7 @@ container (port 7860)
 
 ## What the image contains
 
-Git does not hold every file the image needs. `deploy/stage_space.sh` assembles the build
+Git does not hold every file the image needs. `scripts/stage_space.sh` assembles the build
 folder `deploy/space/`. It also writes a `.gcloudignore` there; without it, `gcloud` would
 fall back to `.gitignore` and leave the router and replay data out of the upload.
 
@@ -25,7 +25,7 @@ fall back to `.gitignore` and leave the router and replay data out of the upload
 |---|---|---|
 | Code, config, docs, UI source | tracked repo files | small |
 | Trained router + ONNX encoder | `artifacts/heads/neutral/<router run>/` | ~171 MB |
-| Replay extract: the 300 benchmark prompts, 4 model columns | `training/export_replay_subset.py` → `deploy/replay/` | ~1 MB |
+| Replay extract: the 300 benchmark prompts, 4 model columns | `training/data/export_replay_subset.py` → `deploy/replay/` | ~1 MB |
 | Example prompts for the query box | same script → `examples.json` | tiny |
 | Training run reports (Training tab) | `runs/*/report.json` → `deploy/runs/` | ~2 MB |
 
@@ -76,7 +76,7 @@ router load on the first query). Open the URL and run one query a few minutes be
 ### 1. Stage and test locally
 
 ```bash
-deploy/stage_space.sh                       # → deploy/space/ (~176 MB)
+scripts/stage_space.sh                       # → deploy/space/ (~176 MB)
 docker build -t neuroroute deploy/space
 docker run --rm -p 7860:7860 \
   -e OPENROUTER_API_KEY="$OPENROUTER_API_KEY" \
@@ -134,12 +134,12 @@ To change one later: `gcloud secrets versions add <name> --data-file=-`, then re
 Normally CI does this (section 7). By hand:
 
 ```bash
-make deploy        # = deploy/stage_space.sh + deploy/deploy_cloudrun.sh
+make deploy        # = scripts/stage_space.sh + scripts/deploy_cloudrun.sh
 make smoke         # free smoke test of the deployed URL
 ```
 
-`deploy/deploy_cloudrun.sh` runs `gcloud run deploy --source deploy/space` with the flags
-above. Every value comes from `deploy/cloudrun.env`, the one settings file for both manual
+`scripts/deploy_cloudrun.sh` runs `gcloud run deploy --source deploy/space` with the flags
+above. Every value comes from `deploy/cloudrun/cloudrun.env`, the one settings file for both manual
 deploys and CI.
 
 `--source` uploads `deploy/space/` (~176 MB), builds the Dockerfile with Cloud Build, stores
@@ -169,7 +169,7 @@ submission.
 | Event | What runs |
 |---|---|
 | Pull request | lint (`ruff check`, `ruff format --check`), types (`mypy`), tests, UI build |
-| Push to `main` | the same checks; if all pass, deploy, then `deploy/smoke_test.sh` on the URL |
+| Push to `main` | the same checks; if all pass, deploy, then `scripts/smoke_test.sh` on the URL |
 | Push to `main` that changes only `.md` files | checks only, no deploy |
 | Manual (Actions → CI/CD → Run workflow) | checks, then deploy |
 
@@ -180,12 +180,12 @@ submission.
 `roles/iam.serviceAccountUser` on the runtime service account, and read access to the
 build-inputs bucket. The job then runs:
 
-1. `deploy/fetch_build_inputs.sh`: downloads the files git does not hold from
+1. `scripts/fetch_build_inputs.sh`: downloads the files git does not hold from
    `gs://neuroroute-demo-build-inputs` (router, replay extract, run reports; ~174 MB).
-2. `deploy/stage_space.sh --from-inputs DIR`: stages from those files instead of the local
+2. `scripts/stage_space.sh --from-inputs DIR`: stages from those files instead of the local
    SPROUT cache.
-3. `deploy/deploy_cloudrun.sh`: Cloud Build + Cloud Run, as in section 4.
-4. `deploy/smoke_test.sh URL`: health, UI page, a replay greeting (T0), a replay benchmark
+3. `scripts/deploy_cloudrun.sh`: Cloud Build + Cloud Run, as in section 4.
+4. `scripts/smoke_test.sh URL`: health, UI page, a replay greeting (T0), a replay benchmark
    prompt, and live refused without the passcode. No paid calls. A failure marks the run red;
    the new revision is already serving by then, so fix forward or roll back (below).
 

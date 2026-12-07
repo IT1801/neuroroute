@@ -1,4 +1,6 @@
-"""The neutral router artifact's metadata (router.json). Written by training/export_router.py.
+"""The neutral router artifact's metadata (router.json).
+
+Written by training/export/export_router.py.
 
 Layout of an artifact directory:
 
@@ -45,7 +47,7 @@ class Pattern(_M):
 
 
 class CleaningMeta(_M):
-    """training/clean.py TextCleaner settings (router_text)."""
+    """training/data/clean.py TextCleaner settings (router_text)."""
 
     strip_prefixes: list[str]
     replace_patterns: list[Pattern]
@@ -93,7 +95,7 @@ def load_meta(directory: Path) -> RouterMeta:
     path = directory / META_FILE
     if not path.exists():
         raise ConfigError(
-            f"router artifact not found: {path} (export it with training/export_router.py; "
+            f"router artifact not found: {path} (export it with training/export/export_router.py; "
             "set NEUROROUTE_ROUTER_DIR)"
         )
     try:
