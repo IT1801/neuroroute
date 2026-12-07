@@ -994,6 +994,113 @@ criteria-wording issue and could be fixed, but would not change the latency verd
 Reversal condition: a Jev configuration that beats V1 at equal cost on the 200-prompt test
 set, or a use limited to requests where 280 ms is negligible (T3-bound, high-risk).
 
+## D-036 — V2 runs in the pipeline, chosen per request: Jev routes and Jev verifies
+
+**Status:** accepted 2026-12-07 (user decisions). Amends D-035 ("not used per request"):
+V1 stays the default and the deployed behaviour; V2 is now an option per request.
+
+**Why.** The user asked for Jev as the verifier to cut latency: the LLM verifier
+(Llama-3.3-70B, or GPT-4o-mini for Llama answers) took p50 872 ms, p95 1,920 ms per
+check, 17 % of request time in the D-032 live test. The user then scoped it: **V2 only;
+V1 keeps the LLM verifier.**
+
+**Offline test of Jev as verifier** (`training/jev_verifier_eval.py`,
+`runs/jev-verifier-eval-20261207T110214Z`, 1,168 calls, 1.80 M input tokens ≈ $0.08).
+Jev sees the request and the answer (never the gold answer), as the live verifier does,
+and answers three yes/no questions in one call (config/base/jev_verifier.yaml): correct,
+complete, safe. Score = P(correct) × P(complete) × P(safe), rule and threshold picked on
+500 calibration answers (SPROUT stored answers, 250 right + 250 wrong; right = score ≥ 0.8).
+User decision: the threshold passes 96 % of right answers, the LLM verifier's level.
+
+| Set | Jev: right passed | Jev: wrong caught | LLM verifier | Jev AUC |
+|---|---|---|---|---|
+| SPROUT eval, 500 answers | 97.2 % | 22.4 % [17.2, 27.6] | — | 0.82 |
+| D-032 live answers, 168 (Haiku judge) | 100 % | 6.9 % [1.7, 13.8] | 96.4 % / 20.7 % | 0.91 |
+
+Latency p50 282 ms, p95 352 ms. Jev ranks answers well (AUC 0.91) but the 96 % rule puts
+the threshold at 0.0046, where it catches fewer wrong answers than the LLM verifier
+(−13.8 points [−24.1, −3.4]). Looser thresholds were shown to the user (calibration 85 %:
+live 97 % / 59 %, chosen after seeing the live numbers, so optimistic); **the user kept
+the 96 % rule.**
+
+**V2 in the pipeline** (user decisions):
+- Selected per request: `POST /v1/ask {"version": "v1" | "v2"}`, default v1; UI switch
+  next to replay/live. One runtime per (mode, version). `Response.version` and
+  `Trace.version` record it.
+- Live mode only (400 in replay). Without `JEV_API_KEY`: 503 for V2, V1 unaffected.
+- Routing: one Jev call per request (`ctx.once`) feeds risk, tools and tier odds, with
+  exactly the evaluated rules: P(high)+P(critical) ≥ 0.5 → T3; a tool ≥ 0.5 → T2 +
+  that tool (`tools_force_t2`); else knob a = b = 1.0 (the budget ≤ 0.5 setting). Jev
+  "trivial" no longer means T0: the shared reflex stage handles greetings, and trivial
+  counts toward T1. Jev failure (1.5 s, no retry) → degraded → T3 (D-004). The V1 router
+  is not loaded.
+- Verifying: Jev for every text answer at every tier; image / video answers keep the LLM
+  vision verifier. Jev failure or unusable reply (1.5 s, no retry) → the LLM verifier
+  checks that answer. Jev gives no reason, so a FAIL shows the "no reason" alert.
+- D-008 holds: Jev (TypeSafe) is a different family from every generator.
+- Separate answer cache: `runs/cache/answers-{mode}-v2.jsonl`.
+- Cost: every Jev span records tokens_in × $0.042 / M (config/base/jev.yaml).
+- Cloud Run: `JEV_API_KEY` from Secret Manager (`jev-api-key`, docs/15).
+
+**Not measured yet.** V2 has not been run live end to end; its quality, cost and latency
+in the pipeline are unknown. The offline numbers above are the only evidence.
+
+## D-037 — A public eval set outside SPROUT; pilot: V1 vs V2 vs always-GPT-4o
+
+**Status:** accepted 2026-12-07 (user decisions).
+
+**Why.** 135 of the old 200 test prompts were in the 236-prompt live run whose results
+informed D-026, so V1's numbers on them could be flattering. The user asked for prompts
+neither router was built or tuned on.
+
+**The set** (`bench/datasets/build_public.py`, frozen in
+`bench/datasets/public/public_eval_300.jsonl`, seed 20261207): 75 prompts each from GSM8K
+(test), ARC-Challenge (test), TruthfulQA (generation, validation) and Natural Questions
+(nq_open, validation). GSM8K and ARC get one answer-format line and are graded by exact
+match (`bench/scoring/exact.py`); TruthfulQA and NQ by the Haiku judge against the gold
+answers. Run with `python -m bench.run --mode live --items <file>`; `--chunk N` runs
+every policy on each chunk and stops before the spend cap, so a stopped run stays paired.
+V2 is the bench policy `neuroroute_v2`.
+
+**Pilot** (first 40 prompts, 10 per dataset; `runs/bench-public-pilot-20261207T130607Z`,
+$0.09). A first attempt was stopped: a VPN made every TLS handshake take 3.5–20 s, so all
+Jev calls failed (V2 then ran as T3 + LLM verifier); that run is not used. Two V1 ARC
+answers ("The correct option is: C.") were missed by the first letter grader; the grader
+was fixed, tested, and every policy's answers regraded (`scores_regraded.jsonl`; only those
+two changed, 0 → 1).
+
+| Policy | Quality [95% CI] | vs GPT-4o | Cost vs GPT-4o | p50 / p95 |
+|---|---|---|---|---|
+| Always GPT-4o | 0.863 [0.769, 0.943] | — | 1.00× | not valid (28 cached answers from the slow-network run) |
+| V1 | 0.888 [0.800, 0.961] | +0.026 [−0.008, +0.062] | 1.23× | 4.7 s / 9.3 s |
+| V2 (Jev cutoff 0.0046) | 0.742 [0.610, 0.861] | −0.121 [−0.210, −0.045] | 0.39× | 4.2 s / 8.0 s |
+
+V2 − V1: −0.146 [−0.243, −0.059]. V2 answered 78 % at GPT-4o-mini and Jev passed 39 of 41
+answers, so wrong cheap answers were rarely escalated (TruthfulQA 0.27 vs 0.59). Jev
+calls: routing p50 507 ms, verifying 368 ms (LLM verifier 1,242 ms). V1 matched GPT-4o's
+quality but cost more than it on this set. A pilot, not a verdict: 40 prompts.
+
+## D-038 — V2's Jev verifier made stricter: cutoff 0.3625 (80 % of right answers pass)
+
+**Status:** accepted 2026-12-07 (user decision: "it will add some cost but the quality will
+improve"). Amends D-036's 96 % rule.
+
+The cutoff passes 80 % of the right calibration answers (`runs/jev-verifier-eval-*`).
+Offline: SPROUT eval passes 84 % of right answers and catches 71 % of wrong ones; the 168
+live answers 94 % / 69 % (LLM verifier 96 % / 21 %). Estimated on the pilot, treating an
+escalated answer as GPT-4o's answer to the same prompt: 6 of 40 escalate, V2 quality ≈
+0.84 at ≈ 0.59× GPT-4o's cost (was 0.74 at 0.39×). An estimate, not a run.
+
+**Run on the 40 pilot prompts** (`runs/bench-public-pilot-v2strict-20261207T131940Z`,
+$0.033): V2 0.823 [0.710, 0.916], −0.039 [−0.100, +0.003] vs GPT-4o, at 0.67× its cost;
++0.082 [+0.020, +0.158] over the lenient V2; −0.065 [−0.134, −0.009] vs V1 (TruthfulQA 0.50
+vs 0.59). Jev failed 9 of 45 checks (5 escalated to GPT-4o, 4 returned with the alert).
+p50 4.4 s, p95 10.7 s.
+
+Because the cutoff was chosen looking at the pilot, those 40 prompts are tuning data
+(`bench/datasets/public/tuning_pilot40.json`). The comparison that counts uses the other
+260 prompts (`--exclude` that file); estimated ≤ $2.90 for V1 + V2 + GPT-4o.
+
 ---
 
 # Open questions

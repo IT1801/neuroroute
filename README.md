@@ -190,7 +190,7 @@ pipeline stays the same behind Protocol seams.
 |---|---|---|
 | **V0** | Rules + nearest hand-written examples | **Used for risk and tool detection.** It does not pick the tier. |
 | **V1** | Our router: frozen sentence encoder + LightGBM heads, trained on SPROUT outcomes | **Runs in the demo and the benchmark** (router v6, ~30 ms). On the 200 held-out live-test prompts its first-tier choices matched always-GPT-4o's quality at 31 % lower cost (scored on stored answers; [results](#jev-v2-vs-our-router-v1-on-the-same-prompts)). |
-| **V2** | [Jev](https://openrouter.ai/~typesafe/jev-latest) (TypeSafe's System One model): six routing questions in one call, with our models' measured profiles and prices disclosed | **Tested with real Jev, not used per request.** It routed as well as our router at the same cost, never reached GPT-4o's quality, and added ~280 ms per request against ~30 ms ([results](#jev-v2-vs-our-router-v1-on-the-same-prompts), [D-035](docs/10-decisions.md)). |
+| **V2** | [Jev](https://openrouter.ai/~typesafe/jev-latest) (TypeSafe's System One model): six routing questions in one call, with our models' measured profiles and prices disclosed | **Optional per request (live only); V1 is the default.** Offline it routed as well as our router at the same cost, never reached GPT-4o's quality, and added ~280 ms per request against ~30 ms. In V2 Jev also verifies answers ([results](#jev-v2-vs-our-router-v1-on-the-same-prompts), [D-035](docs/10-decisions.md), [D-036](docs/10-decisions.md)). Not yet run live end to end. |
 
 V1 learned only from SPROUT's real outcomes: whether each model's stored answer was judged
 good enough. The design docs were written with Jev as V1 and the trained router as V2; they
@@ -410,8 +410,47 @@ docs, greeting and high-risk prompts 97.5 % vs 99.4 %.
   44 % of the 200 prompts (mostly math) as needing a calculator.
 - Latency: Jev p50 267–283 ms, p95 333–489 ms per request; our router ~30 ms.
 - Cost of all Jev calls: 1.97 M input tokens (about $0.08 at TypeSafe's published price).
-- Verdict: no gain in quality or cost, a large latency cost, so V1 stays the router. An
-  earlier "Jev" result in this repo came from a local stand-in model, not Jev (D-033).
+- Verdict: no gain in quality or cost, a large latency cost, so V1 stays the default
+  router. An earlier "Jev" result in this repo came from a local stand-in model, not Jev
+  (D-033).
+
+**Jev as the verifier (V2 only, D-036).** Three yes/no questions in one call (correct,
+complete, safe); the threshold is set on 500 calibration answers to pass 96 % of right
+answers, the LLM verifier's level. Measured offline:
+
+| | Right answers passed | Wrong answers caught | Latency p50 / p95 |
+|---|---|---|---|
+| LLM verifier (V1), 168 live answers | 96.4 % | 20.7 % | 872 / 1,920 ms |
+| Jev (V2), same 168 answers | 100 % | 6.9 % [1.7, 13.8] | 282 / 352 ms |
+| Jev (V2), 500 SPROUT eval answers | 97.2 % | 22.4 % [17.2, 27.6] | |
+
+Jev is about 0.6 s faster per check and ranks answers well (AUC 0.91 on the live
+answers), but at that threshold it catches fewer wrong answers than the LLM verifier.
+Since D-038 V2 uses a stricter threshold (80 % of right answers pass; offline it catches
+69–71 % of wrong answers). V2 is picked per request in the UI or API (`"version": "v2"`);
+V1 is unchanged.
+
+**Public eval set, pilot (D-037).** 40 prompts from GSM8K, ARC-Challenge, TruthfulQA and
+Natural Questions, none from SPROUT, run live end to end:
+
+| | Quality [95% CI] | vs always-GPT-4o [95% CI] | Cost vs GPT-4o | p50 / p95 latency |
+|---|---|---|---|---|
+| Always GPT-4o | 0.863 [0.769, 0.943] | — | 1.00× | not valid* |
+| **V1**, our router + LLM verifier | **0.888** [0.800, 0.961] | +0.026 [−0.008, +0.062] | 1.23× | 4.7 s / 9.3 s |
+| V2, Jev, lenient verifier (cutoff 0.0046) | 0.742 [0.610, 0.861] | −0.121 [−0.210, −0.045] | 0.39× | 4.2 s / 8.0 s |
+| **V2**, Jev, stricter verifier (cutoff 0.36, D-038) | **0.823** [0.710, 0.916] | −0.039 [−0.100, +0.003] | **0.67×** | 4.4 s / 10.7 s |
+
+\* 28 of GPT-4o's 40 answers were reused from a run during a network slowdown and keep
+its slow timings.
+
+- The stricter verifier failed 9 of 45 Jev checks (was 2 of 41): 5 answers escalated to
+  GPT-4o and 4 came back with the low-confidence alert. Quality +0.082 [+0.020, +0.158]
+  over the lenient V2, at 0.67× instead of 0.39× of GPT-4o's cost.
+- V2 (stricter) vs V1: −0.065 [−0.134, −0.009] quality at about half V1's cost. Most of the
+  gap is TruthfulQA (0.50 vs 0.59).
+- A pilot of 40, not a verdict, and the stricter cutoff was chosen looking at these same 40
+  prompts, so its row confirms the mechanism rather than giving a fair result. The fair
+  comparison is the other 260 prompts of the set, not yet run.
 
 ## Docs
 
