@@ -66,27 +66,29 @@ making the router perfect.
 
 ## Versions
 
-| | Estimator | Status |
-|---|---|---|
-| **V0** | Heuristics over cheap signals | Required — proves the pipeline works end to end |
-| **V2** | Jev (hosted, calibrated, zero training) | Required — and it generates V1's training data |
-| **V1** | Our own frozen encoder + per-signal heads | Target — the differentiator |
-| V3 | Learned routing policy (bandit) | Stretch |
+| | Router | Verifier | Status |
+|---|---|---|---|
+| **V0** | Rules + nearest hand-written examples | — | Kept for risk and tool detection |
+| **V1** | Our router: frozen encoder + LightGBM heads trained on SPROUT outcomes (~30 ms) | LLM from a different family | **Default**, in the demo and the benchmark |
+| **V2** | Jev (TypeSafe): six routing questions in one call | Jev: correct, complete, safe | Optional per request, live only (D-036) |
 
-Only the estimator changes across versions. Everything else is built once in V0 and reused,
-which works because every seam is a Protocol.
+Only routing and checking change between versions; the rest of the pipeline is shared,
+which works because every seam is a Protocol. (Numbering changed in D-035: V1 was once
+"Jev" and V2 "trained"; older docs may use the old names.)
 
 ## Current status
 
-**Pre-code.** `docs/` is the design. The Wave 1 directory skeleton exists
-([docs/11](docs/11-repo-structure.md#wave-1--now-unblocked-v0-m1--m9)) with packaging,
-lint, types and CI configured — but no modules are written.
+**Built and deployed.** The full pipeline runs: ingest (text, image, audio, video),
+signals, estimator, planner, tools, tiers T0–T3, verifier, escalation, API and DAG UI. The
+demo is live on Google Cloud Run, deployed by GitHub Actions on every push to `main`.
 
-Run `make install`, then `make check`.
+**The claim is not met yet.** On the latest live run (40 public prompts, D-037/D-038) V1
+matches always-GPT-4o on quality but costs more; V2 is within noise of GPT-4o at about
+two-thirds of the cost but scores below V1. 40 prompts give wide intervals; the fair test
+is the 260 untouched prompts of the frozen public set, not yet run (needs OpenRouter
+credit). Results and their caveats: README § Results and docs/10.
 
-Next action: resolve the two blockers in
-[docs/10-decisions.md](docs/10-decisions.md#open-questions) — **Q-001** (which concrete
-models and providers) and **Q-002** (Jev access) — then start V0-M1.
+Set up with `make install` (uv), then `make check`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Where to look
 
@@ -102,17 +104,17 @@ models and providers) and **Q-002** (Jev access) — then start V0-M1.
 | Prove the claim | [docs/08-benchmark-plan.md](docs/08-benchmark-plan.md) |
 | Look up a type | [docs/09-data-contracts.md](docs/09-data-contracts.md) |
 | Know why something is the way it is | [docs/10-decisions.md](docs/10-decisions.md) |
-| Know where a file goes | [docs/11-repo-structure.md](docs/11-repo-structure.md) |
+| Know where a file goes | [docs/11-repo-structure.md](docs/11-repo-structure.md), [CONTRIBUTING.md](CONTRIBUTING.md) |
 
 Full index: [docs/README.md](docs/README.md)
 
 ## Hard rules
 
 - **Config as data.** No magic numbers in code. Thresholds, prices, model names, timeouts,
-  tier graphs all live in `neuroroute/config/*.yaml`.
+  tier graphs all live in `config/base/*.yaml`.
 - **Protocols at every seam.** Never import a concrete implementation across package lines.
 - **Every external call gets a span and a timeout.** An untracked call is an untracked
   dollar and a hole in the benchmark.
 - **Only numbers we measured ourselves** go in the submission. Not the vendor's. (D-012)
 
-Last reviewed: 2026-11-28.
+Last reviewed: 2026-12-08.
