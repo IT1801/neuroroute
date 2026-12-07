@@ -1,0 +1,49 @@
+# Runs on every `git commit` after `make install` (which runs `pre-commit install`).
+# Run on everything by hand:  pre-commit run --all-files
+# CI runs the same lint and type checks (make lint, make types), so skipping a hook with
+# --no-verify only moves the failure to the pull request.
+default_language_version:
+  python: python3
+
+repos:
+  # File hygiene. The size limit keeps model weights, parquet and caches out of git
+  # (they belong in artifacts/heads/, training/cache/ or the build-inputs bucket).
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: \.(jsonl|csv)$
+      - id: end-of-file-fixer
+        exclude: \.(jsonl|csv|json)$
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+
+  # Same version as the dev environment (pyproject [dev]); bump both together.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  # Blocks commits that contain API keys (OpenRouter, Jev, Google Cloud, ...). Keys live
+  # only in .env (git-ignored) or Secret Manager.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  # Strict types on src/, with the project's own environment (pydantic plugin, stubs).
+  # `language: system` = uses the mypy installed by `make install`.
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy (src/neuroroute)
+        entry: mypy src/neuroroute
+        language: system
+        types: [python]
+        files: ^src/
+        pass_filenames: false

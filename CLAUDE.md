@@ -79,7 +79,6 @@ make install     # editable install + pre-commit hooks
 make check       # lint + types + fast tests — run before every commit
 make test-all    # + golden tests (cassette replay)
 make bench       # full benchmark against all baselines
-make probe       # V1-M0: measure real Jev latency — the gate
 make serve       # API with reload
 ```
 

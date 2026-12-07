@@ -1,7 +1,7 @@
 # NeuroRoute — the commands anyone needs.
 # Windows: run these under Git Bash, or copy the command bodies.
 
-.PHONY: help install fmt lint types test test-all bench probe serve ui clean check stage-space docker docker-run deploy smoke upload-inputs
+.PHONY: help install fmt lint types test test-all bench serve ui clean check stage-space docker docker-run deploy smoke upload-inputs
 
 help:
 	@echo "install    editable install with dev extras"
@@ -12,7 +12,6 @@ help:
 	@echo "test-all   + golden (needs cassettes)"
 	@echo "check      lint + types + test   <- run before every commit"
 	@echo "bench      full benchmark against all baselines"
-	@echo "probe      V1-M0: measure real Jev latency (the gate)"
 	@echo "serve      run the API with reload"
 	@echo "ui         live DAG UI on http://localhost:5199 (docs/14)"
 
@@ -42,10 +41,6 @@ check: lint types test
 
 bench:
 	NEUROROUTE_CASSETTE=replay python -m bench.runners.run --systems all
-
-# docs/07-version-plan.md: run this BEFORE writing any Jev code.
-probe:
-	python scripts/probe_jev_latency.py --n 100
 
 serve:
 	uvicorn neuroroute.api.app:create_app --factory --reload
