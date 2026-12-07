@@ -1,0 +1,15 @@
+# gitleaks config, read by CI (security job) and the pre-commit hook (D-042).
+# All default rules stay on; only the allowlists below are added. Keep each one narrow.
+[extend]
+useDefault = true
+
+# artifacts/manifest.json records a `dataset_key` per trained model: a hex cache hash of
+# the training config + data (training/models/train_tier.py), not a credential. The
+# generic-api-key rule flags it because the field name contains "key". The allowlist
+# matches only that exact shape (`dataset_key": "<lowercase hex>"`), so any other secret,
+# in that file or elsewhere, still fails. (gitleaks 8.30 applied a `paths` entry here on
+# its own, hiding the whole file, so there is deliberately no path filter.)
+[[allowlists]]
+description = "dataset_key is a training cache hash, not a credential"
+regexTarget = "match"
+regexes = ['''^dataset_key"\s*:\s*"[0-9a-f]+"$''']

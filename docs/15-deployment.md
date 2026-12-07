@@ -192,7 +192,7 @@ everything else is only reported.
 | Job | Checks |
 |---|---|
 | UI build + npm audit | `npm audit --omit=dev --audit-level=high` on `ui/package-lock.json` |
-| Secrets and dependency scans | gitleaks over the checked-out tree; Trivy over `uv.lock` and `ui/package-lock.json` (the gate); pip-audit over the exported lock, **report only**, in the job summary |
+| Secrets and dependency scans | gitleaks over the checked-out tree (allowlist in `.gitleaks.toml`, kept narrow: only the `dataset_key` cache hash in `artifacts/manifest.json`); Trivy over `uv.lock` and `ui/package-lock.json` (the gate); pip-audit over the exported lock, **report only**, in the job summary |
 | Image build (base) + scan | builds the Dockerfile's `base` stage (everything but the private router / replay data, so no credentials are needed), starts it and checks `/v1/health`, then Trivy scans the image |
 
 **Pinning.** Base images are pinned by digest, actions by commit SHA (a comment names the
