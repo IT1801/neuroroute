@@ -50,7 +50,7 @@ from neuroroute.core.contracts.request import Attachment, Request
 from neuroroute.core.contracts.trace import Response, Trace
 from neuroroute.core.encoder import QueryEmbedder, QueryEmbedding, SharedResources
 from neuroroute.core.errors import AuthError, ConfigError, NotWired, ProviderError
-from neuroroute.core.ids import request_id
+from neuroroute.core.ids import request_id as new_request_id
 from neuroroute.core.log import configure, get_logger, log_event
 from neuroroute.core.registry import resolve
 from neuroroute.core.sink import TelemetrySink
@@ -175,10 +175,16 @@ class Runtime:
     def cfg(self) -> Config:
         return self.settings.cfg
 
-    def new_request(self, text: str, attachments: list[Attachment] | None = None) -> Request:
+    def new_request(
+        self,
+        text: str,
+        attachments: list[Attachment] | None = None,
+        request_id: str | None = None,
+    ) -> Request:
+        """`request_id`: the caller's id (the API's X-Request-ID), else a new one."""
         att = attachments or []
         return Request(
-            id=request_id(),
+            id=request_id or new_request_id(),
             text=text,
             attachments=att,
             modality=frozenset({Modality.TEXT, *(a.modality for a in att)}),
@@ -275,7 +281,12 @@ def _live_client(cfg: Config, paths: ResolvedPaths) -> tuple[OpenRouterClient, h
         transport=transport,
         timeout=httpx.Timeout(None, connect=o.connect_timeout_ms / 1e3),
     )
-    return OpenRouterClient(http, api_key(cfg, paths)), http
+    return (
+        OpenRouterClient(
+            http, api_key(cfg, paths), usage_chars_per_token=o.usage_estimate_chars_per_token
+        ),
+        http,
+    )
 
 
 # --------------------------------------------------------------------------- V2 (Jev)
@@ -536,7 +547,7 @@ class BenchBinding:
         self._lock = asyncio.Lock()
 
     def make_request(self, item: Any) -> Request:
-        return Request(id=request_id(), text=item.prompt, received_at=self.clock.wall_ms())
+        return Request(id=new_request_id(), text=item.prompt, received_at=self.clock.wall_ms())
 
     def make_context(self, request: Request) -> Context:
         return make_context(self.settings.cfg, self.mode, self.clock, self.sink, request)

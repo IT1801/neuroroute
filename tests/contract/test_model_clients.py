@@ -83,7 +83,7 @@ def or_client(handler: Any) -> tuple[OpenRouterClient, list[httpx.Request]]:
     http = httpx.AsyncClient(
         base_url="https://openrouter.test/api/v1/", transport=httpx.MockTransport(h)
     )
-    return OpenRouterClient(http, "sk-test"), seen
+    return OpenRouterClient(http, "sk-test", usage_chars_per_token=4.0), seen
 
 
 async def test_fake_contract() -> None:
@@ -103,6 +103,20 @@ async def test_openrouter_parses_answer_usage_and_logprobs() -> None:
     assert c.logprob_stats is not None and c.logprob_stats.n_tokens == 2
     assert c.logprob_stats.min == -0.1 and c.logprob_stats.entropy_mean > 0
     assert not c.latency_estimated
+
+
+async def test_openrouter_missing_usage_is_estimated_not_free() -> None:
+    body = {k: v for k, v in OK_BODY.items() if k != "usage"}
+    client, seen = or_client(lambda r: httpx.Response(200, json=body))
+    c = await client.complete(prompt(), ctx())
+    sent = json.loads(seen[0].content)
+    chars_in = sum(len(m["content"]) for m in sent["messages"])
+    assert c.usage_estimated
+    assert c.usage.prompt_tokens == -(-chars_in // 4)  # ceil(chars / 4)
+    assert c.usage.completion_tokens == -(-len("Paris.") // 4)
+    assert c.usd > 0
+    ok, _ = or_client(lambda r: httpx.Response(200, json=OK_BODY))
+    assert not (await ok.complete(prompt(), ctx())).usage_estimated
 
 
 async def test_openrouter_sends_tools_and_parses_tool_calls() -> None:
@@ -173,7 +187,7 @@ async def test_cassette_records_then_replays_without_network(tmp_path: Path) -> 
         base_url="https://openrouter.test/api/v1/",
         transport=CassetteTransport(httpx.MockTransport(h), store, CassetteMode.RECORD),
     )
-    a = await OpenRouterClient(rec, "sk-1").complete(prompt(), ctx())
+    a = await OpenRouterClient(rec, "sk-1", usage_chars_per_token=4.0).complete(prompt(), ctx())
     files = list(tmp_path.glob("*.json"))  # noqa: ASYNC240 — test setup, not hot path
     assert len(files) == 1 and "sk-1" not in files[0].read_text()
 
@@ -184,10 +198,11 @@ async def test_cassette_records_then_replays_without_network(tmp_path: Path) -> 
         base_url="https://openrouter.test/api/v1/",
         transport=CassetteTransport(httpx.MockTransport(no_net), store, CassetteMode.REPLAY),
     )
-    b = await OpenRouterClient(rep, "sk-other").complete(prompt(), ctx())
+    b = await OpenRouterClient(rep, "sk-other", usage_chars_per_token=4.0).complete(prompt(), ctx())
     assert a.text == b.text and len(calls) == 1
     with pytest.raises(ProviderError):
-        await OpenRouterClient(rep, "k").complete(prompt(max_tokens=65), ctx())
+        client = OpenRouterClient(rep, "k", usage_chars_per_token=4.0)
+        await client.complete(prompt(max_tokens=65), ctx())
 
 
 # ----------------------------------------------------------------------------- replay

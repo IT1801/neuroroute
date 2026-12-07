@@ -45,8 +45,8 @@ model outside SPROUT works in live mode only. Record the change as a decision.
 - **Never fake a signal.** If a provider returns no logprobs, the draft says
   `available=False`; a made-up default silently corrupts confidence everywhere.
 - **Usage must be accurate**: token counts feed the cost numbers. If a provider omits
-  them, count locally and say so in the span's `meta`. (Known gap:
-  `providers/models/_wire.py` `parse_usage` records 0 tokens, so the call costs $0.)
+  them, the client estimates them (`estimate_usage`, characters ÷ 4) and the span gets
+  `meta.usage_estimated=true`, so a call is never recorded as free (D-041).
 - **Retries are bounded and visible**: at most `max_retries` (2, from config), and each
   attempt gets its own span. A silent retry loop turns a fast tier into a slow one with
   nothing in the trace.

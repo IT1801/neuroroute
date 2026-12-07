@@ -203,6 +203,7 @@ unrecorded, our cost numbers are understated and the claim is wrong.
 | runtime.yaml | `paths.data_root`, `paths.output_root` | read-only data root (SPROUT, router artifacts, run reports) and writable root; env `NEUROROUTE_DATA_ROOT` / `NEUROROUTE_OUTPUT_ROOT` |
 | runtime.yaml | `retry.{max_retries,base_backoff_ms,max_backoff_ms}` | bounded jittered retry; one span per attempt |
 | runtime.yaml | `openrouter.{base_url,api_key_env,dotenv_file,connect_timeout_ms}` | LIVE provider; key from the first set env var, else the same names in `.env` |
+| runtime.yaml | `openrouter.usage_estimate_chars_per_token` | only when a reply has no token usage: tokens ≈ characters ÷ this (4), span `meta.usage_estimated=true` and a `usage_estimated` warning, so a call is never recorded as free (D-041) |
 | runtime.yaml | `cassette.{dir,env_var}` | record/replay of HTTP calls (`NEUROROUTE_CASSETTE=record|replay|off`) |
 | runtime.yaml | `replay.{sprout_dir,file_glob,match_strip_outer_whitespace}` | REPLAY answer source and prompt matching |
 | runtime.yaml | `wiring.signal_extractor` | Agent 2's SignalExtractor (user decision 2026-12-05): runs on every request after ingest; output in `Trace.signals` and compact on the `signals` span (`risk_lexicon_hits`, `language`, `length_band`, `flags`, `template`); never used for routing. null = bare `signals` span |

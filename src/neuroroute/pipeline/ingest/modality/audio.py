@@ -11,19 +11,18 @@ from __future__ import annotations
 
 import asyncio
 import math
-import time
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from neuroroute.core.clock import Clock, SystemClock
 from neuroroute.core.context import Context
 from neuroroute.pipeline.ingest._internal import run_subprocess, with_timeout
 from neuroroute.pipeline.ingest.base import Transcript
 from neuroroute.pipeline.ingest.config import AsrConfig
 from neuroroute.pipeline.ingest.errors import MediaProcessingError
 
-_MS_PER_S = 1000.0
 WHISPER_SAMPLE_RATE = 16000  # fixed by the Whisper model family, not a tuning knob
 
 
@@ -96,9 +95,10 @@ async def decode_pcm(
 
 
 class WhisperSpeechRecognizer:
-    def __init__(self, cfg: AsrConfig, ffmpeg: str) -> None:
+    def __init__(self, cfg: AsrConfig, ffmpeg: str, clock: Clock | None = None) -> None:
         self._cfg = cfg
         self._ffmpeg = ffmpeg
+        self._clock = clock or SystemClock()
         self._model: Any = None
         self._lock = asyncio.Lock()
 
@@ -107,14 +107,14 @@ class WhisperSpeechRecognizer:
             return 0.0
         from faster_whisper import WhisperModel  # heavy; lazy
 
-        t0 = time.perf_counter()
+        t0 = self._clock.monotonic_ms()
         self._model = WhisperModel(
             self._cfg.model_size,
             device=self._cfg.device,
             compute_type=self._cfg.compute_type,
             cpu_threads=self._cfg.cpu_threads,
         )
-        return (time.perf_counter() - t0) * _MS_PER_S
+        return self._clock.monotonic_ms() - t0
 
     def _run(self, pcm: np.ndarray) -> Transcript:
         load_ms = self._load()

@@ -3,6 +3,7 @@ codes. Version v2 (Jev, D-036) is live-only and 503 without the Jev key."""
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import Any
 
@@ -11,9 +12,10 @@ from fastapi.testclient import TestClient
 
 import neuroroute.api.app as api
 from neuroroute.api.explain import Step
+from neuroroute.core.clock import ManualClock
 from neuroroute.core.contracts.enums import RouterVersion, RunMode, Status
 from neuroroute.core.contracts.trace import Response
-from neuroroute.core.errors import ConfigError, ReplayMiss
+from neuroroute.core.errors import ConfigError, ProviderError, ReplayMiss
 
 
 class FakeRuntime:
@@ -26,14 +28,19 @@ class FakeRuntime:
         )
         self.closed = False
 
-    def new_request(self, text: str) -> str:
-        return text
+    def new_request(self, text: str, request_id: str | None = None) -> tuple[str, str]:
+        return text, request_id or "r-generated"
 
-    async def run_with_trace(self, text: str) -> tuple[Response, Any]:
+    async def run_with_trace(self, req: tuple[str, str]) -> tuple[Response, Any]:
+        text, rid = req
         if text == "miss":
             raise ReplayMiss("replay: no match", retryable=False)
+        if text == "upstream":
+            raise ProviderError("openrouter 500: boom")
+        if text == "bug":
+            raise ValueError("a bug")
         resp = Response(
-            request_id="r1",
+            request_id=rid,
             text=f"answer to {text}",
             status=Status.OK,
             confidence=1.0,
@@ -71,7 +78,7 @@ def built(monkeypatch: pytest.MonkeyPatch) -> list[FakeRuntime]:
 
 
 def test_ask_reuses_one_runtime_per_mode(built: list[FakeRuntime]) -> None:
-    with TestClient(api.create_app()) as c:
+    with TestClient(api.create_app(warm=False)) as c:
         for _ in range(2):
             r = c.post("/v1/ask", json={"text": " hi ", "mode": "replay"})
             assert r.status_code == 200
@@ -83,23 +90,23 @@ def test_ask_reuses_one_runtime_per_mode(built: list[FakeRuntime]) -> None:
 
 
 def test_default_mode_is_replay(built: list[FakeRuntime]) -> None:
-    with TestClient(api.create_app()) as c:
+    with TestClient(api.create_app(warm=False)) as c:
         assert c.post("/v1/ask", json={"text": "hi"}).json()["response"]["mode"] == "replay"
 
 
 def test_replay_miss_is_422_with_hint(built: list[FakeRuntime]) -> None:
-    with TestClient(api.create_app()) as c:
+    with TestClient(api.create_app(warm=False)) as c:
         r = c.post("/v1/ask", json={"text": "miss", "mode": "replay"})
     assert r.status_code == 422 and "Switch to live" in r.json()["detail"]
 
 
 def test_empty_text_rejected(built: list[FakeRuntime]) -> None:
-    with TestClient(api.create_app()) as c:
+    with TestClient(api.create_app(warm=False)) as c:
         assert c.post("/v1/ask", json={"text": ""}).status_code == 422
 
 
 def test_version_defaults_to_v1_and_v2_gets_its_own_runtime(built: list[FakeRuntime]) -> None:
-    with TestClient(api.create_app()) as c:
+    with TestClient(api.create_app(warm=False)) as c:
         r1 = c.post("/v1/ask", json={"text": "hi", "mode": "live"})
         r2 = c.post("/v1/ask", json={"text": "hi", "mode": "live", "version": "v2"})
         c.post("/v1/ask", json={"text": "hi", "mode": "live", "version": "v2"})
@@ -112,7 +119,7 @@ def test_version_defaults_to_v1_and_v2_gets_its_own_runtime(built: list[FakeRunt
 
 
 def test_v2_is_live_only(built: list[FakeRuntime]) -> None:
-    with TestClient(api.create_app()) as c:
+    with TestClient(api.create_app(warm=False)) as c:
         r = c.post("/v1/ask", json={"text": "hi", "mode": "replay", "version": "v2"})
     assert r.status_code == 400 and "live mode only" in r.json()["detail"]
     assert built == []  # rejected before any runtime is built
@@ -126,7 +133,90 @@ def test_v2_without_jev_key_is_503_and_v1_still_works(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(api, "build_runtime", fake_build)
     monkeypatch.setattr(api, "explain", lambda trace: [Step(label="Result", text="ok")])
-    with TestClient(api.create_app()) as c:
+    with TestClient(api.create_app(warm=False)) as c:
         r = c.post("/v1/ask", json={"text": "hi", "mode": "live", "version": "v2"})
         assert r.status_code == 503 and "Jev key" in r.json()["detail"]
         assert c.post("/v1/ask", json={"text": "hi", "mode": "live"}).status_code == 200
+
+
+# --------------------------------------------------------------------- D-041 operations
+
+
+def test_request_id_is_echoed_or_generated_and_reaches_the_pipeline(
+    built: list[FakeRuntime],
+) -> None:
+    with TestClient(api.create_app(warm=False)) as c:
+        r = c.post("/v1/ask", json={"text": "hi"}, headers={"X-Request-ID": "abc-123"})
+        assert r.headers["x-request-id"] == "abc-123"
+        assert r.json()["response"]["request_id"] == "abc-123"
+        g = c.post("/v1/ask", json={"text": "hi"})
+        assert g.headers["x-request-id"].startswith("r_")
+        assert g.json()["response"]["request_id"] == g.headers["x-request-id"]
+        bad = c.post("/v1/ask", json={"text": "hi"}, headers={"X-Request-ID": "x" * 65})
+        assert bad.headers["x-request-id"].startswith("r_")  # invalid ids are replaced
+
+
+def test_errors_are_json_with_code_and_request_id(built: list[FakeRuntime]) -> None:
+    with TestClient(api.create_app(warm=False), raise_server_exceptions=False) as c:
+        miss = c.post("/v1/ask", json={"text": "miss"}, headers={"X-Request-ID": "m1"})
+        assert miss.status_code == 422
+        assert miss.json()["code"] == "replay_miss" and miss.json()["request_id"] == "m1"
+        up = c.post("/v1/ask", json={"text": "upstream"})
+        assert up.status_code == 502 and up.json()["code"] == "upstream_error"
+        empty = c.post("/v1/ask", json={"text": ""})
+        assert empty.json()["code"] == "invalid_request"
+        assert empty.json()["detail"].startswith("invalid request: text")
+        bug = c.post("/v1/ask", json={"text": "bug"})
+        assert bug.status_code == 500 and bug.json()["code"] == "internal_error"
+        assert "a bug" not in bug.json()["detail"]  # no internals leak to the caller
+        assert bug.headers["x-request-id"] == bug.json()["request_id"]
+        assert c.get("/v1/nope").json()["code"] == "not_found"
+
+
+def test_ready_after_warm_up_and_health_always_ok(built: list[FakeRuntime]) -> None:
+    with TestClient(api.create_app()) as c:
+        assert c.get("/v1/health").json() == {"status": "ok"}
+        for _ in range(50):
+            r = c.get("/v1/ready")
+            if r.status_code == 200:
+                break
+        assert r.json() == {"status": "ready"}
+    assert [(rt.mode, rt.version) for rt in built] == [(RunMode.REPLAY, RouterVersion.V1)]
+    assert all(rt.closed for rt in built)  # closed on shutdown
+
+
+def test_ready_is_503_when_warm_up_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def broken(mode: RunMode, version: RouterVersion = RouterVersion.V1) -> FakeRuntime:
+        raise ConfigError("router artifact not found")
+
+    monkeypatch.setattr(api, "build_runtime", broken)
+    with TestClient(api.create_app()) as c:
+        for _ in range(50):
+            r = c.get("/v1/ready")
+            if r.json()["status"] != "starting":
+                break
+        assert r.status_code == 503 and r.json()["status"] == "failed"
+        assert "router artifact" in r.json()["detail"]
+        assert c.get("/v1/health").status_code == 200  # alive, just not ready
+
+
+def test_rate_limit_windows_follow_the_injected_clock() -> None:
+    clock = ManualClock()
+    lim = api._RateLimit({"per_minute": 2, "per_day": 3}, clock)
+    assert lim.take() is None and lim.take() is None
+    assert lim.take() == "live limit reached (2 per minute)"
+    clock.advance(61_000)
+    assert lim.take() is None
+    assert lim.take() == "live limit reached (3 per day)"
+    clock.advance(86_400_001)
+    assert lim.take() is None
+
+
+async def test_drain_waits_for_in_flight_requests() -> None:
+    life = api._Lifecycle()
+    life.enter()
+    waiter = asyncio.create_task(life.idle.wait())
+    await asyncio.sleep(0)
+    assert not waiter.done()
+    life.leave()
+    await asyncio.wait_for(waiter, 1)

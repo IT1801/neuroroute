@@ -55,8 +55,8 @@ Flow (orchestrator docstring): ingest → signals → T0 probe → estimator →
   status (`BUDGET_EXHAUSTED`), not an exception.
 - **Prefetch must stay parallel.** `test_prefetch_runs_in_parallel_and_keeps_order`
   asserts wall time ≈ max, not sum; a refactor that serialises tools fails it.
-- **Time comes from `core/clock.py`**, so tests can control it. (Known gap: `api/app.py`,
-  `api/ui_data.py` and `ingest/modality/audio.py` still call `time.monotonic()`.)
+- **Time comes from `core/clock.py`**, so tests can control it (`ManualClock`). Nothing in
+  `src/` reads the system clock directly except ULID generation in `core/ids.py`.
 - **Config is read from the validated config object**, never from YAML or env vars
   inside a stage.
 

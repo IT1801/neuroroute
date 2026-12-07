@@ -7,14 +7,18 @@ cost and, for replay, the ESTIMATED latency (`ctx.set_estimated_latency`).
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 
 from neuroroute.core.context import Context
 from neuroroute.core.contracts.enums import SpanKind
 from neuroroute.core.contracts.model import Completion, Prompt
 from neuroroute.core.errors import TimeoutError_
+from neuroroute.core.log import get_logger, log_event
 from neuroroute.core.resilience.retry import with_retry
 from neuroroute.providers.models.base import ModelClient
+
+_log = get_logger(__name__)
 
 
 async def call_model(
@@ -44,6 +48,13 @@ async def call_model(
             sp.usd = c.usd
             sp.meta["finish_reason"] = c.finish_reason
             sp.meta["provider_model"] = c.model
+            if c.usage_estimated:
+                sp.meta["usage_estimated"] = True
+                log_event(
+                    _log, "usage_estimated", level=logging.WARNING,
+                    request_id=ctx.request_id, model=prompt.model,
+                    tokens_in=c.usage.prompt_tokens, tokens_out=c.usage.completion_tokens,
+                )  # fmt: skip
             if c.tool_calls:
                 sp.meta["tool_calls"] = [t.name for t in c.tool_calls]
             if c.logprob_stats is not None:

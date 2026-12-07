@@ -14,6 +14,14 @@ done
 curl -fsS --max-time 20 "$URL/v1/health" | grep -q '"ok"' || fail "health"
 echo "ok: health"
 
+# Readiness: the replay runtime is warmed at startup (D-041).
+for _ in $(seq 1 24); do
+  curl -fsS --max-time 20 "$URL/v1/ready" | grep -q '"ready"' && break
+  sleep 5
+done
+curl -fsS --max-time 20 "$URL/v1/ready" | grep -q '"ready"' || fail "ready"
+echo "ok: ready"
+
 curl -fsS --max-time 20 "$URL/" | grep -q "<title>NeuroRoute" || fail "UI page"
 echo "ok: UI page"
 
@@ -32,5 +40,11 @@ code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$URL/v1/as
   -H 'content-type: application/json' -d '{"text":"hi","mode":"live"}')
 [ "$code" = "403" ] || fail "live without passcode returned $code, expected 403"
 echo "ok: live refused without passcode"
+
+# Request id echoed, errors are JSON with a code (D-041).
+hdrs=$(curl -sS -D - -o /dev/null --max-time 20 "$URL/v1/health" -H 'X-Request-ID: smoke-1')
+echo "$hdrs" | grep -qi '^x-request-id: smoke-1' || fail "request id not echoed"
+ask -d '{"text":""}' | grep -q '"code":"invalid_request"' || fail "error body has no code"
+echo "ok: request id and error format"
 
 echo "smoke test passed: $URL"

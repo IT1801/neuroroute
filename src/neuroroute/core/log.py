@@ -44,5 +44,12 @@ def get_logger(name: str) -> logging.Logger:
     return logging.getLogger(name)
 
 
-def log_event(log: logging.Logger, event: str, level: int = logging.INFO, **fields: Any) -> None:
-    log.log(level, event, extra={_FIELDS: fields})
+def log_event(
+    log: logging.Logger,
+    event: str,
+    level: int = logging.INFO,
+    exc: BaseException | None = None,
+    **fields: Any,
+) -> None:
+    """One JSON line. Pass `exc` to include its stack trace (field `exc`)."""
+    log.log(level, event, exc_info=exc, extra={_FIELDS: fields})

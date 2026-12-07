@@ -12,3 +12,20 @@ live_rate_limit:
 
 # Built UI (npm run build in ui/) served at "/", when the directory exists. Repo-relative.
 ui_dist_dir: ui/dist
+
+# --- Operations (user decisions 2026-12-08, D-041) -----------------------------------------
+# One id per HTTP request, end to end: taken from this header when the caller sends one that
+# matches the pattern, else generated (r_<ULID>). It becomes the pipeline's request id
+# (spans, trace), is echoed in the response header and in every error body.
+request_id_header: X-Request-ID
+request_id_pattern: "[A-Za-z0-9._:-]{1,64}"
+# One JSONL access-log line per request under these paths (static UI files are not logged).
+access_log_prefixes: [/v1/, /api/]
+# Runtimes built in the background at startup; /v1/ready is 200 once they are loaded, so
+# the first visitor does not pay the boot cost. Replay V1 is what the demo opens with.
+warm_on_start:
+  - {mode: replay, version: v1}
+# On shutdown: /v1/ready turns 503 and in-flight /v1/ask calls get this long to finish
+# before runtimes close. Cloud Run allows 10 s after SIGTERM; uvicorn's
+# --timeout-graceful-shutdown in deploy/docker/Dockerfile matches this.
+drain_timeout_s: 8

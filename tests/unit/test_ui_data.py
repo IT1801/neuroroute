@@ -98,7 +98,7 @@ def test_live_needs_passcode_and_is_rate_limited(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("NEUROROUTE_LIVE_PASSCODE", "s3cret")
-    with TestClient(api.create_app()) as c:
+    with TestClient(api.create_app(warm=False)) as c:
         body = {"text": "hi", "mode": "live"}
         assert c.post("/v1/ask", json=body).status_code == 403
         assert c.post("/v1/ask", json=body, headers={"x-live-passcode": "no"}).status_code == 403
@@ -108,13 +108,3 @@ def test_live_needs_passcode_and_is_rate_limited(
             for _ in range(11)
         ]
     assert ok[:10] == [200] * 10 and ok[10] == 429  # api.yaml: 10 per minute
-
-
-def test_rate_limit_windows() -> None:
-    rl = api._RateLimit(per_minute=2, per_day=3)
-    assert rl.take() is None and rl.take() is None
-    assert "minute" in (rl.take() or "")
-    rl.windows[0][2].clear()  # a minute later
-    assert rl.take() is None
-    rl.windows[0][2].clear()
-    assert "day" in (rl.take() or "")

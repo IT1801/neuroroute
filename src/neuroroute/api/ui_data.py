@@ -14,7 +14,6 @@ import asyncio
 import calendar
 import json
 import re
-import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -23,11 +22,13 @@ import yaml
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
+from neuroroute.core.clock import Clock, SystemClock
 from neuroroute.core.config import ResolvedPaths
 
 DAG_UI = "dag_ui.yaml"
 MODELS = "models.yaml"
 PING_S = 15.0
+_MS_PER_S = 1000.0
 
 
 def _read_yaml(p: Path) -> dict[str, Any]:
@@ -94,7 +95,7 @@ def _spans_file(cfg: dict[str, Any], paths: ResolvedPaths) -> Path:
 
 
 def choose_source(
-    cfg: dict[str, Any], paths: ResolvedPaths, override: str | None
+    cfg: dict[str, Any], paths: ResolvedPaths, override: str | None, clock: Clock | None = None
 ) -> tuple[str, str]:
     want = override or cfg["live"]["source"]
     rel = cfg["live"]["spans_path"]
@@ -104,7 +105,7 @@ def choose_source(
         return "live", f"tailing {rel}"
     f = _spans_file(cfg, paths)
     if f.exists():
-        age = time.time() - f.stat().st_mtime
+        age = (clock or SystemClock()).wall_ms() / _MS_PER_S - f.stat().st_mtime
         if age <= cfg["live"]["fresh_seconds"]:
             return "live", f"tailing {rel}"
         return "simulated", f"{rel} idle for {round(age)}s"
@@ -305,7 +306,9 @@ def _count(dir_: Path, pattern: str) -> int:
     return sum(1 for f in dir_.glob(pattern)) if dir_.is_dir() else 0
 
 
-def scan_training(cfg: dict[str, Any], paths: ResolvedPaths) -> dict[str, Any]:
+def scan_training(
+    cfg: dict[str, Any], paths: ResolvedPaths, clock: Clock | None = None
+) -> dict[str, Any]:
     tcfg = cfg["training"]
     runs_dir = paths.data(tcfg["runs_dir"])
     runs: list[dict[str, Any]] = []
@@ -364,15 +367,18 @@ def scan_training(cfg: dict[str, Any], paths: ResolvedPaths) -> dict[str, Any]:
             "w_risk": w["w_risk"],
             "criticality": tcfg.get("criticality") or {},
         },
-        "generated_at": time.time() * 1000,
+        "generated_at": (clock or SystemClock()).wall_ms(),
     }
 
 
 # ------------------------------------------------------------------ routes
 
 
-def ui_router(paths: ResolvedPaths, live_requires_passcode: bool) -> APIRouter:
+def ui_router(
+    paths: ResolvedPaths, live_requires_passcode: bool, clock: Clock | None = None
+) -> APIRouter:
     router = APIRouter()
+    clk = clock or SystemClock()
 
     def config() -> dict[str, Any]:
         # Re-read per stream so config edits apply without a restart (as before).
@@ -388,7 +394,7 @@ def ui_router(paths: ResolvedPaths, live_requires_passcode: bool) -> APIRouter:
     @router.get("/api/stream/pipeline")
     async def pipeline(request: Request, source: str | None = None) -> StreamingResponse:
         cfg = config()
-        src, reason = choose_source(cfg, paths, source)
+        src, reason = choose_source(cfg, paths, source, clk)
 
         async def gen() -> AsyncIterator[str]:
             yield _sse("hello", hello(cfg, src, reason))
@@ -397,16 +403,16 @@ def ui_router(paths: ResolvedPaths, live_requires_passcode: bool) -> APIRouter:
                     await asyncio.sleep(PING_S)
                     yield ": ping\n\n"
                 return
-            last = time.monotonic()
+            last = clk.monotonic_ms()
             async for item in tail_events(_spans_file(cfg, paths), cfg["live"]["poll_ms"] / 1000):
                 if await request.is_disconnected():
                     return
                 if item is not None:
                     yield _sse(*item)
-                    last = time.monotonic()
-                elif time.monotonic() - last >= PING_S:
+                    last = clk.monotonic_ms()
+                elif clk.monotonic_ms() - last >= PING_S * _MS_PER_S:
                     yield ": ping\n\n"
-                    last = time.monotonic()
+                    last = clk.monotonic_ms()
 
         return stream(gen())
 
@@ -416,14 +422,14 @@ def ui_router(paths: ResolvedPaths, live_requires_passcode: bool) -> APIRouter:
 
         async def gen() -> AsyncIterator[str]:
             fp = training_fingerprint(cfg, paths)
-            yield _sse("snapshot", scan_training(cfg, paths))
+            yield _sse("snapshot", scan_training(cfg, paths, clk))
             poll = cfg["training"]["poll_ms"] / 1000
             while not await request.is_disconnected():
                 await asyncio.sleep(poll)
                 now = training_fingerprint(cfg, paths)
                 if now != fp:
                     fp = now
-                    yield _sse("snapshot", scan_training(cfg, paths))
+                    yield _sse("snapshot", scan_training(cfg, paths, clk))
                 else:
                     yield ": ping\n\n"
 

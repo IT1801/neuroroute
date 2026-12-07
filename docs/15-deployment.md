@@ -10,7 +10,9 @@ container (port 7860)
 └── uvicorn neuroroute.api.app:create_app
     ├── /                       built UI (ui/dist)
     ├── /v1/ask                 query box: replay open, live needs the passcode
-    ├── /v1/health              health check
+    ├── /v1/health              liveness: the process answers (always 200)
+    ├── /v1/ready               readiness: 200 once the replay V1 runtime is warm (D-041);
+    │                           Cloud Run's startup probe, and 503 while draining
     ├── /api/stream/pipeline    SSE: hello (+ simulator config) / live spans
     └── /api/stream/training    SSE: training-run snapshot
 ```
@@ -46,6 +48,17 @@ questions. The query box shows clickable examples from the extract.
 | `config/base/api.yaml` | `live_passcode_env` | which env var holds the passcode |
 | `config/base/api.yaml` | `live_rate_limit.per_minute` / `per_day` | live queries across all visitors: 10 / 100 (in memory, so it relies on `--max-instances 1`) |
 | `config/base/api.yaml` | `ui_dist_dir` | built UI served at `/` when present |
+| `config/base/api.yaml` | `request_id_header`, `request_id_pattern` | `X-Request-ID`: the caller's id if it matches the pattern, else `r_<ULID>`; becomes the pipeline's request id, echoed in the header and every error body (D-041) |
+| `config/base/api.yaml` | `access_log_prefixes` | paths that get one JSONL `http_request` log line (method, path, status, ms, request_id) |
+| `config/base/api.yaml` | `warm_on_start` | runtimes built in the background at startup; `/v1/ready` waits for them |
+| `config/base/api.yaml` | `drain_timeout_s` | on shutdown, in-flight `/v1/ask` calls get this long (8 s; matches uvicorn `--timeout-graceful-shutdown` in the Dockerfile) |
+| `deploy/cloudrun/cloudrun.env` | `STARTUP_PROBE` | HTTP startup probe on `/v1/ready` (5 s period, up to 240 s) |
+
+Every error is JSON: `{"detail": "...", "code": "...", "request_id": "..."}`. Codes:
+`replay_miss` 422, `invalid_request` 422, `forbidden` 403, `rate_limited` 429,
+`bad_request` 400, `upstream_auth` 401, `upstream_error` 502, `upstream_timeout` 504,
+`upstream_rate_limited` 503, `not_configured` 503, `internal_error` 500 (generic message;
+the stack trace is only in the log, under the same request id).
 | `config/base/dag_ui.yaml` | `query.examples_path`, `query.greeting` | example chips |
 
 The OpenRouter key's own credit limit is the hard stop behind the rate limit. Set it on

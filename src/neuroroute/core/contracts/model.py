@@ -104,4 +104,6 @@ class Completion(BaseModel):
     # Replay has no latency data: latency_ms is then ESTIMATED from config (latency_estimated).
     latency_ms: float | None = None
     latency_estimated: bool = False
+    # The provider sent no token counts: `usage` (and so `usd`) is estimated from text length.
+    usage_estimated: bool = False
     replay: ReplayRecord | None = None

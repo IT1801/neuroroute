@@ -303,6 +303,8 @@ class OpenRouterConfig(_Strict):
     api_key_env: list[str]
     dotenv_file: str  # relative to output_root
     connect_timeout_ms: float
+    # Only when a reply has no token usage: tokens ~= characters / this (flagged as estimated).
+    usage_estimate_chars_per_token: float = Field(gt=0)
 
 
 class RetryConfig(_Strict):

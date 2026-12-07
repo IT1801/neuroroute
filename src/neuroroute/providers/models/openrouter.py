@@ -16,6 +16,7 @@ from neuroroute.core.contracts.model import Completion, Prompt
 from neuroroute.core.errors import AuthError, ProviderError, RateLimitError, TimeoutError_
 from neuroroute.core.pricing import usd_for
 from neuroroute.providers.models._wire import (
+    estimate_usage,
     logprob_stats,
     parse_tool_calls,
     parse_usage,
@@ -31,9 +32,12 @@ _HTTP_CLIENT = 400
 class OpenRouterClient:
     name: ClassVar[str] = "openrouter"
 
-    def __init__(self, http: httpx.AsyncClient, api_key: str) -> None:
+    def __init__(
+        self, http: httpx.AsyncClient, api_key: str, *, usage_chars_per_token: float
+    ) -> None:
         self._http = http
         self._api_key = api_key
+        self._chars_per_token = usage_chars_per_token
 
     async def complete(self, prompt: Prompt, ctx: Context) -> Completion:
         body = request_body(prompt)
@@ -59,15 +63,22 @@ class OpenRouterClient:
             raise ProviderError("openrouter returned no choices")
         choice = choices[0]
         message = choice.get("message") or {}
+        text = message.get("content") or ""
+        tool_calls = parse_tool_calls(message)
         usage = parse_usage(data)
+        estimated = usage is None
+        if usage is None:
+            out = text + "".join(t.name + t.arguments for t in tool_calls)
+            usage = estimate_usage(body, out, self._chars_per_token)
         return Completion(
-            text=message.get("content") or "",
+            text=text,
             model=str(data.get("model") or prompt.model),
             usage=usage,
             usd=usd_for(usage, prompt.price_in_per_mtok, prompt.price_out_per_mtok),
             finish_reason=str(choice.get("finish_reason") or "unknown"),
-            tool_calls=parse_tool_calls(message),
+            tool_calls=tool_calls,
             logprob_stats=logprob_stats(choice, prompt.logprobs),
+            usage_estimated=estimated,
         )
 
 

@@ -14,6 +14,7 @@ gcloud run deploy "$SERVICE" --source deploy/space \
   --memory "$MEMORY" --cpu "$CPU" \
   --min-instances "$MIN_INSTANCES" --max-instances "$MAX_INSTANCES" \
   --timeout "$TIMEOUT" --cpu-boost --allow-unauthenticated \
+  --startup-probe "$STARTUP_PROBE" \
   --set-secrets "$SECRETS" \
   --quiet
 

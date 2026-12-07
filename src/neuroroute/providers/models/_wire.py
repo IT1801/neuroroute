@@ -64,11 +64,38 @@ def parse_tool_calls(message: dict[str, Any]) -> list[ToolCall]:
     ]
 
 
-def parse_usage(data: dict[str, Any]) -> Usage:
+def parse_usage(data: dict[str, Any]) -> Usage | None:
+    """Token counts as billed, or None when the provider sent none (estimate instead)."""
     u = data.get("usage") or {}
+    if u.get("prompt_tokens") is None and u.get("completion_tokens") is None:
+        return None
     return Usage(
         prompt_tokens=int(u.get("prompt_tokens") or 0),
         completion_tokens=int(u.get("completion_tokens") or 0),
+    )
+
+
+def _wire_text(value: Any) -> str:
+    """Every string inside a wire message (content parts, tool arguments), concatenated."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return "".join(_wire_text(v) for v in value.values())
+    if isinstance(value, list):
+        return "".join(_wire_text(v) for v in value)
+    return ""
+
+
+def estimate_usage(body: dict[str, Any], output: str, chars_per_token: float) -> Usage:
+    """Rough token counts from text length, used only when the provider omits usage so a
+    call is never recorded as free. Callers must flag the result as estimated."""
+    messages = body.get("messages", [])
+    prompt_chars = sum(
+        len(_wire_text(m.get("content"))) + len(_wire_text(m.get("tool_calls"))) for m in messages
+    ) + len(_wire_text(body.get("tools", [])))
+    return Usage(
+        prompt_tokens=math.ceil(prompt_chars / chars_per_token),
+        completion_tokens=math.ceil(len(output) / chars_per_token),
     )
 
 

@@ -23,6 +23,10 @@ openrouter:
   api_key_env: [OPENROUTER_API_KEY, OPEN_ROUTER_JEV]
   dotenv_file: .env
   connect_timeout_ms: 10000    # approved 2026-12-05
+  # User decision 2026-12-08 (D-041): a reply without token usage is never recorded as free.
+  # Tokens are estimated as characters / this, the span gets meta.usage_estimated=true and a
+  # warning is logged. 4 is the usual English average for these tokenizers.
+  usage_estimate_chars_per_token: 4.0
 
 retry:
   # docs/06 Rule 5: at most twice, jittered backoff.

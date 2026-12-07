@@ -64,4 +64,7 @@ USER app
 EXPOSE 7860
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7860/v1/health')"
-CMD ["uvicorn", "neuroroute.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "7860"]
+# --timeout-graceful-shutdown 8: on SIGTERM stop accepting, let in-flight requests finish
+# (Cloud Run kills 10 s after SIGTERM); = drain_timeout_s in config/base/api.yaml (D-041).
+CMD ["uvicorn", "neuroroute.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "7860", \
+     "--timeout-graceful-shutdown", "8"]

@@ -1153,6 +1153,34 @@ the image and each laptop could install different versions.
   --extra media` into `/opt/venv`; dependencies in their own cached layer.
 - Pre-commit mypy hook: `uv run mypy src/neuroroute`.
 
+## D-041 — API hardening: readiness, request ids, typed JSON errors, draining; no free calls
+
+**Status:** accepted 2026-12-08 (user decisions, each the recommended option).
+
+- **Health:** `/v1/health` stays liveness (always 200). New `/v1/ready`: 200 only once the
+  runtimes in `api.yaml warm_on_start` (replay V1) are loaded; they are built in the
+  background at startup so the first visitor does not wait. Cloud Run's startup probe
+  points at it (`STARTUP_PROBE` in `cloudrun.env`), so a revision that cannot load its
+  router never receives traffic.
+- **One request id end to end:** `X-Request-ID` from the caller (if it matches
+  `request_id_pattern`) or `r_<ULID>`; it is the pipeline's request id (spans, trace),
+  echoed in the response header and every error body, and on a JSONL `http_request`
+  access-log line (method, path, status, ms) for `/v1/` and `/api/` paths.
+- **Errors keep `detail`** (the UI reads it) and add `code` and `request_id`. Typed errors
+  map to statuses (table in docs/15); an unexpected exception is a 500 with a generic
+  message and the stack trace only in the log. Before this, it was a plain-text 500 that
+  the UI misreported as "API is not running".
+- **Draining:** on shutdown `/v1/ready` turns 503, new `/v1/ask` calls get 503, in-flight
+  ones get `drain_timeout_s` (8 s) before runtimes close; uvicorn
+  `--timeout-graceful-shutdown 8` (Cloud Run kills 10 s after SIGTERM).
+- **No free calls:** an OpenRouter reply without token usage was recorded as 0 tokens =
+  $0, understating cost. Tokens are now estimated (characters ÷
+  `usage_estimate_chars_per_token`, 4), the span gets `meta.usage_estimated=true` and a
+  warning is logged.
+- **Clock:** the rate limiter, the UI stream keep-alive, the UI's file-age and timestamp
+  reads, and Whisper load timing now use the injected `Clock` (docs/06); the rate
+  limiter's windows are tested with `ManualClock`.
+
 ---
 
 # Open questions
