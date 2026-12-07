@@ -16,10 +16,10 @@
 # Images are pinned by digest; Dependabot (.github/dependabot.yml) proposes updates.
 
 # ---- uv binary --------------------------------------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.11.29@sha256:eb2843a1e56fd9e30c7276ce1a52cba86e64c7b385f5e3279a0e08e02dd058fc AS uv
+FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
 
 # ---- UI build ---------------------------------------------------------------------------
-FROM node:20-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS ui
+FROM node:26-slim@sha256:0266f6c9d930c7e62881a56f737231ea23fc02b0e96703da0784a09032f71389 AS ui
 WORKDIR /app/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -28,7 +28,7 @@ COPY config/base/dag_ui.yaml /app/config/base/dag_ui.yaml
 RUN npm run build
 
 # ---- base: everything except private data ----------------------------------------------
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+FROM python:3.15-slim@sha256:08a4c22c92b79ec821a7ad49768480039ee5b7accac3955228e75366e30abc8e AS base
 # Security patches (D-042): upgrade the OS packages the pinned image shipped with (openssl,
 # libzstd, ... get Debian security fixes), and remove the image's own pip, whose bundled
 # packages (urllib3, msgpack, setuptools) carried known CVEs. The app never uses it: it
