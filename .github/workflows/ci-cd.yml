@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # Python version from .python-version; dependencies exactly as in uv.lock.
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
       - name: Install
@@ -91,7 +91,7 @@ jobs:
           exit-code: "1"
       # Second opinion from the OSV database; report only (pip-audit cannot filter by
       # severity, so it would block on everything).
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: pip-audit (report only)
         run: |
           uv export --frozen --no-dev --all-extras --no-emit-project --no-hashes \
