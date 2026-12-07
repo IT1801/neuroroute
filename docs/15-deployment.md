@@ -175,16 +175,36 @@ submission.
 - Close UI tabs you are not using; open tabs keep the instance billed.
 - Keep `docker run` locally as a backup.
 
-### 7. CI/CD (D-031)
+### 7. CI/CD (D-031, D-042)
 
 `.github/workflows/ci-cd.yml` deploys automatically:
 
 | Event | What runs |
 |---|---|
-| Pull request | lint (`ruff check`, `ruff format --check`), types (`mypy`), tests, UI build |
-| Push to `main` | the same checks; if all pass, deploy, then `scripts/smoke_test.sh` on the URL |
+| Pull request | lint (`ruff check`, `ruff format --check`), types (`mypy`), tests, UI build, and the security jobs below |
+| Push to `main` | the same; if all pass, deploy, then `scripts/smoke_test.sh` on the URL |
 | Push to `main` that changes only `.md` files | checks only, no deploy |
 | Manual (Actions → CI/CD → Run workflow) | checks, then deploy |
+
+**Security jobs (D-042).** They block on HIGH or CRITICAL findings that have a fix;
+everything else is only reported.
+
+| Job | Checks |
+|---|---|
+| UI build + npm audit | `npm audit --omit=dev --audit-level=high` on `ui/package-lock.json` |
+| Secrets and dependency scans | gitleaks over the checked-out tree; Trivy over `uv.lock` and `ui/package-lock.json` (the gate); pip-audit over the exported lock, **report only**, in the job summary |
+| Image build (base) + scan | builds the Dockerfile's `base` stage (everything but the private router / replay data, so no credentials are needed), starts it and checks `/v1/health`, then Trivy scans the image |
+
+**Pinning.** Base images are pinned by digest, actions by commit SHA (a comment names the
+release), Python packages by `uv.lock`, npm by `package-lock.json`. The Dockerfile still
+runs `apt-get upgrade` so Debian security fixes land at each build, and removes the base
+image's own pip (its bundled urllib3 / msgpack / setuptools had CVEs; the app runs from
+uv's `/opt/venv`). Dependabot (`.github/dependabot.yml`) opens weekly PRs for actions,
+image digests, `uv.lock` and npm: minor and patch grouped, majors one at a time.
+
+**A scan failed?** Update the package (`uv lock --upgrade-package <name>`, `npm update`,
+or merge the Dependabot PR). If there is no fix yet and the risk does not apply, add the
+id to a `.trivyignore` file with a comment and an expiry date, and say so in the PR.
 
 **How the deploy job works.** GitHub logs in to Google Cloud without a stored key
 (Workload Identity Federation). Google trusts tokens only from pushes to `main` of
@@ -198,8 +218,9 @@ build-inputs bucket. The job then runs:
 2. `scripts/stage_space.sh --from-inputs DIR`: stages from those files instead of the local
    SPROUT cache.
 3. `scripts/deploy_cloudrun.sh`: Cloud Build + Cloud Run, as in section 4.
-4. `scripts/smoke_test.sh URL`: health, UI page, a replay greeting (T0), a replay benchmark
-   prompt, and live refused without the passcode. No paid calls. A failure marks the run red;
+4. `scripts/smoke_test.sh URL`: health, readiness, UI page, a replay greeting (T0), a
+   replay benchmark prompt, live refused without the passcode, request-id echo and the JSON
+   error format. No paid calls. A failure marks the run red;
    the new revision is already serving by then, so fix forward or roll back (below).
 
 **When you change the router, the replay sample or the training runs**, CI cannot rebuild

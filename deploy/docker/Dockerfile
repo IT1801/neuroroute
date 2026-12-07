@@ -8,9 +8,18 @@
 #   artifacts/heads/neutral/<router run>/   trained router + ONNX encoder (~171 MB)
 #   deploy/replay/sprout_demo.parquet       replay extract (training/data/export_replay_subset.py)
 #   deploy/runs/<run>/report.json           training run reports for the Training tab
+#
+# Stages (D-042): `base` = code, dependencies, config and UI, no private data. Pull requests
+# build and scan it from a plain checkout:
+#   docker build -f deploy/docker/Dockerfile --target base .
+# The default (last) stage adds the router and replay data; only the deploy builds it.
+# Images are pinned by digest; Dependabot (.github/dependabot.yml) proposes updates.
+
+# ---- uv binary --------------------------------------------------------------------------
+FROM ghcr.io/astral-sh/uv:0.11.29@sha256:eb2843a1e56fd9e30c7276ce1a52cba86e64c7b385f5e3279a0e08e02dd058fc AS uv
 
 # ---- UI build ---------------------------------------------------------------------------
-FROM node:20-slim AS ui
+FROM node:20-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS ui
 WORKDIR /app/ui
 COPY ui/package.json ui/package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -18,11 +27,17 @@ COPY ui/ ./
 COPY config/base/dag_ui.yaml /app/config/base/dag_ui.yaml
 RUN npm run build
 
-# ---- runtime ----------------------------------------------------------------------------
-FROM python:3.13-slim
+# ---- base: everything except private data ----------------------------------------------
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+# Security patches (D-042): upgrade the OS packages the pinned image shipped with (openssl,
+# libzstd, ... get Debian security fixes), and remove the image's own pip, whose bundled
+# packages (urllib3, msgpack, setuptools) carried known CVEs. The app never uses it: it
+# runs from uv's /opt/venv, built from uv.lock.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends tesseract-ocr ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip
 
 # Hugging Face Spaces runs the container as uid 1000.
 RUN useradd -m -u 1000 app
@@ -30,7 +45,7 @@ WORKDIR /app
 
 # Dependencies with uv, exactly as pinned in uv.lock: no dev group, plus the media extra.
 # Same uv version as development; the venv lives outside /app so the code tree stays clean.
-COPY --from=ghcr.io/astral-sh/uv:0.11.29 /uv /bin/uv
+COPY --from=uv /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
@@ -50,10 +65,6 @@ RUN python -c "from faster_whisper import WhisperModel; WhisperModel('base', dev
 
 COPY config/ config/
 COPY docs/ docs/
-COPY artifacts/ artifacts/
-COPY deploy/replay/sprout_demo.parquet training/cache/sprout/sprout_demo.parquet
-COPY deploy/replay/examples.json deploy/replay/examples.json
-COPY deploy/runs/ runs/
 COPY --from=ui /app/ui/dist ui/dist
 
 # Read-only code and data under /app; everything written (spans, traces, answer cache)
@@ -68,3 +79,10 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
 # (Cloud Run kills 10 s after SIGTERM); = drain_timeout_s in config/base/api.yaml (D-041).
 CMD ["uvicorn", "neuroroute.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "7860", \
      "--timeout-graceful-shutdown", "8"]
+
+# ---- production: base + router and replay data (staged by scripts/stage_space.sh) ------
+FROM base
+COPY artifacts/ artifacts/
+COPY deploy/replay/sprout_demo.parquet training/cache/sprout/sprout_demo.parquet
+COPY deploy/replay/examples.json deploy/replay/examples.json
+COPY deploy/runs/ runs/

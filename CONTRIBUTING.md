@@ -93,7 +93,10 @@ project owner's approval and a `--max-usd` cap.
 - Branch from `main`; one topic per PR.
 - Commit messages: imperative summary line, decision id when there is one
   (`Stricter Jev verifier cutoff (D-038)`).
-- CI runs lint, types, tests and the UI build on every PR. Merging to `main` deploys to
-  Cloud Run (skipped when only Markdown changed).
+- CI runs lint, types, tests, the UI build, secret and dependency scans, and builds and
+  scans the Docker image on every PR; HIGH/CRITICAL findings with a fix block the merge
+  (docs/15 § CI/CD). Merging to `main` deploys to Cloud Run (skipped when only Markdown
+  changed).
+- Dependabot opens weekly update PRs; review them like any other change.
 - Results go in as measured, with confidence intervals; a bad run is reported, not
   re-run until it looks good ([docs/08](docs/08-benchmark-plan.md#interpreting-bad-results)).

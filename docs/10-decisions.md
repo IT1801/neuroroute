@@ -1181,6 +1181,30 @@ the image and each laptop could install different versions.
   reads, and Whisper load timing now use the injected `Clock` (docs/06); the rate
   limiter's windows are tested with `ManualClock`.
 
+## D-042 — Pinned images and actions, security scans in CI, image `base` built on every PR
+
+**Status:** accepted 2026-12-08 (user decisions: digest/SHA pins + Dependabot; pip-audit,
+npm audit, gitleaks and Trivy in CI; block on HIGH/CRITICAL with a fix; build the image
+without private data on PRs; patch the base image in the Dockerfile).
+
+- **Pins:** `python:3.13-slim`, `node:20-slim` and `ghcr.io/astral-sh/uv:0.11.29` by sha256
+  digest; every action by commit SHA, at the newest release of the major already in use
+  (major upgrades come as Dependabot PRs). Dependabot: weekly, for actions, image digests,
+  `uv.lock` and npm.
+- **Gate:** Trivy on `uv.lock` + `ui/package-lock.json` and on the built image, and
+  `npm audit --audit-level=high`, fail on HIGH/CRITICAL findings that have a fix. pip-audit
+  runs as a second opinion but only reports: it cannot filter by severity. gitleaks scans
+  the tree in CI (the local hook still cannot build on this network).
+- **Image on PRs:** the Dockerfile has a `base` stage (code, dependencies, config, UI) and
+  a final stage that adds the router and replay data. PRs build `base` from a plain
+  checkout, start it, check `/v1/health`, then scan it. The deploy job now also needs the
+  scan jobs to pass.
+- **Base image patched:** the first local scan of the pinned `python:3.13-slim` found 5
+  HIGH findings with fixes: openssl / libssl3 / libzstd (Debian) and urllib3, msgpack and
+  setuptools bundled in the image's own pip. The Dockerfile runs `apt-get upgrade` and
+  removes that pip (the app runs from uv's `/opt/venv`). Lockfile scans (Trivy) and
+  `npm audit` were clean at HIGH/CRITICAL on 2026-12-08.
+
 ---
 
 # Open questions
