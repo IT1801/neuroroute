@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -28,6 +28,9 @@ class BenchItem(_Frozen):
     prompt: str
     golden_answer: str | None = None
     stored: dict[str, StoredAnswer] = Field(default_factory=dict)
+    # D-037: how a LIVE answer is graded. "judge" = the Haiku judge against golden_answer
+    # (SPROUT, TruthfulQA, NQ); "number" / "letter" = exact match (GSM8K, ARC).
+    grading: Literal["judge", "number", "letter"] = "judge"
 
 
 class ResponseView(BaseModel):

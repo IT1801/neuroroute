@@ -71,6 +71,9 @@ class LiveCfg(_Strict):
     rate_limit_wait_s: float
     chars_per_token_est: float
     cache_dir: Path
+    # D-037: per-prompt spend estimate for items with no SPROUT token counts (the public
+    # eval set), by policy, plus "judge" per judged answer. Measured on the D-032 run.
+    per_prompt_usd_est: dict[str, float] = {}
 
 
 class JudgeCfg(_Strict):

@@ -24,6 +24,7 @@ POLICY_LABELS: dict[str, str] = {
     "B2_random": "B2 random, cost-matched",
     "neuroroute_no_escalation": "NeuroRoute, no escalation",
     "neuroroute": "**NeuroRoute**",
+    "neuroroute_v2": "**NeuroRoute V2 (Jev)**",
 }
 REFERENCE_POLICY = "B0_always_T3"
 
@@ -38,6 +39,8 @@ class SampleInfo(BaseModel):
     per_source: dict[str, int]
     split: str
     near_dups_excluded: bool
+    # D-037: set when the prompts come from a frozen item file instead of the SPROUT sample.
+    items_file: str | None = None
 
 
 class SpendInfo(BaseModel):
@@ -167,10 +170,15 @@ def render(r: BenchReport) -> str:
         "",
         mode_banner(r),
         "",
-        f"Sample: {s.n} prompts from SPROUT `{s.split}`"
-        f"{' (near-duplicates of train removed)' if s.near_dups_excluded else ''}, "
-        f"{s.method} (seed {s.seed}, min {s.min_per_source}/source): {src}. "
-        f"Tier models: {', '.join(f'{t} {m}' for t, m in r.tier_models.items())}. "
+        (
+            f"Sample: {s.n} prompts from the frozen file `{s.items_file}` (not SPROUT; "
+            f"exact match for GSM8K / ARC, judge for the rest): {src}. "
+            if s.items_file
+            else f"Sample: {s.n} prompts from SPROUT `{s.split}`"
+            f"{' (near-duplicates of train removed)' if s.near_dups_excluded else ''}, "
+            f"{s.method} (seed {s.seed}, min {s.min_per_source}/source): {src}. "
+        )
+        + f"Tier models: {', '.join(f'{t} {m}' for t, m in r.tier_models.items())}. "
         f"Pass = score ≥ {r.pass_threshold}. Headline quality counts an abstention as 0; "
         "the *abstentions judged* column grades the answer it returned instead. "
         "95% percentile-bootstrap CIs; Δ vs B0 is a paired bootstrap over items scored by "

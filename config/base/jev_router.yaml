@@ -87,3 +87,26 @@ questions:
       "yes": "A plausible-looking answer could easily be wrong (multi-step math, precise
         facts, specialist detail) or being wrong matters."
       "no": "Easy to get right, or a wrong answer costs nothing."
+
+# How the pipeline's V2 turns these answers into a route (D-036). User decisions
+# 2026-12-07: exactly the rules evaluated in training/jev_router_eval.py, except that Jev's
+# "trivial" no longer means T0 (the shared reflex stage handles greetings in both
+# versions; "trivial" counts toward T1 through knob_a). Rule order, first match wins:
+#   P(risk high) + P(risk critical) >= risk_t3_probability       -> T3
+#   any tool P >= tool_probability_threshold                     -> T2 + that tool
+#     (doc lookup -> doc_search, current time/date -> clock, live web info -> web_search,
+#      computation -> calculator)
+#   P(trivial) + P(simple) >= knob_a                             -> T1
+#   P(trivial) + P(simple) + P(moderate) >= knob_b               -> T2
+#   otherwise, or the Jev call failed                            -> T3
+pipeline:
+  timeout_ms: 1500           # user decision 2026-12-07: no retry; on failure route to T3 (D-004)
+  risk_t3_probability: 0.5   # as evaluated
+  tool_probability_threshold: 0.5
+  # User decision 2026-12-07: the budget <= 0.5 setting, chosen on the 600 calibration
+  # prompts (eval: quality 0.765 at 0.36x the cost of always-GPT-4o).
+  knob_a: 1.0
+  knob_b: 1.0
+  knob_source: jev-router-eval-20261206T191046Z budget<=0.5
+  # User decision 2026-12-07: V2 has its own answer cache; V1's is answers-{mode}.jsonl.
+  answer_cache_path_template: runs/cache/answers-{mode}-v2.jsonl

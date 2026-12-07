@@ -39,7 +39,13 @@ from bench.settings import DEFAULT_CONFIG, REPO_ROOT, BenchConfig, Mode, ModelsC
 
 ALL_POLICIES = ["B0_always_T3", "B1_always_T1", "neuroroute", "neuroroute_no_escalation",
                 "B2_random"]  # fmt: skip
-PIPELINE_POLICIES = {"neuroroute": True, "neuroroute_no_escalation": False}  # -> escalation
+PIPELINE_POLICIES = {
+    "neuroroute": True,
+    "neuroroute_no_escalation": False,
+    "neuroroute_v2": True,
+}  # -> escalation; fmt: skip
+# D-036 / D-037: V2 (Jev routes and verifies), live only; opt in with --systems.
+PIPELINE_VERSION = {"neuroroute_v2": "v2"}
 
 
 # ---------------------------------------------------------------- cost estimate (live)
@@ -54,6 +60,8 @@ def estimate_live_usd(
     policy is costed as every tier plus the verifier once per prompt (escalation all the
     way up). Every answer is assumed to need one judge call.
     """
+    if any(not it.stored for it in items):
+        return _estimate_without_stored(cfg, models, items, policies)
     cache = ResponseCache(cfg.repo_path(cfg.live.cache_dir) / "responses.jsonl")
     cap = cfg.live.answer_max_tokens  # live answers stop here
     tiers_needed: set[str] = set()
@@ -105,6 +113,47 @@ def estimate_live_usd(
             "total": answers + pipeline + judge}  # fmt: skip
 
 
+DIRECT_TIER = {"B0_always_T3": -1, "B1_always_T1": 0}  # index into cfg.tiers
+
+
+def _estimate_without_stored(
+    cfg: BenchConfig, models: ModelsConfig, items: list[BenchItem], policies: list[str]
+) -> dict[str, float]:
+    """Public eval set (D-037): no token counts, so per-prompt spend measured on the D-032
+    run (bench.yaml live.per_prompt_usd_est). Direct answers already cached are free."""
+    est = cfg.live.per_prompt_usd_est
+    missing = [p for p in policies if p not in est]
+    if missing:
+        raise SystemExit(f"bench.yaml live.per_prompt_usd_est has no estimate for {missing}")
+    n = len(items)
+    cache = ResponseCache(cfg.repo_path(cfg.live.cache_dir) / "responses.jsonl")
+    answers = 0.0
+    for p in policies:
+        if p in PIPELINE_POLICIES:
+            continue
+        model = models.tier_role(cfg.tiers[DIRECT_TIER[p]]).model if p in DIRECT_TIER else None
+        for it in items:
+            body = {
+                "model": model,
+                "messages": [{"role": "user", "content": it.prompt}],
+                "max_tokens": cfg.live.answer_max_tokens,
+                "temperature": 0,
+                "usage": {"include": True},
+            }
+            if model is None or ResponseCache.key(body) not in cache.items:
+                answers += est[p]
+    pipeline = sum(est[p] for p in policies if p in PIPELINE_POLICIES) * n
+    judged = sum(it.grading == "judge" for it in items) * len(policies)
+    judge = judged * est.get("judge", 0.0)
+    return {"answers": answers, "pipeline": pipeline, "judge": judge,
+            "total": answers + pipeline + judge}  # fmt: skip
+
+
+def load_item_file(path: Path) -> list[BenchItem]:
+    """A frozen item file (D-037), e.g. bench/datasets/public/public_eval_300.jsonl."""
+    return [BenchItem.model_validate_json(ln) for ln in path.read_text().splitlines() if ln]
+
+
 # ---------------------------------------------------------------- run
 
 
@@ -130,10 +179,11 @@ async def run_policies(
                 skipped[p] = "pipeline.factory not set (orchestrator not wired yet)"
                 continue
             flag = PIPELINE_POLICIES[p]
+            kw = {"version": PIPELINE_VERSION[p]} if p in PIPELINE_VERSION else {}
             binding = (
-                factory(env.mode, flag, spans_dir)
+                factory(env.mode, flag, spans_dir, **kw)
                 if spans_dir is not None
-                else factory(env.mode, flag)
+                else factory(env.mode, flag, **kw)
             )
             out[p] = await run_pipeline(items, binding, p, env)
         elif p == "B2_random":
@@ -142,7 +192,9 @@ async def run_policies(
                 continue
             out[p] = await run_random(items, out["neuroroute"], p, env)
         else:
-            raise SystemExit(f"unknown policy {p!r}; choose from {ALL_POLICIES}")
+            raise SystemExit(
+                f"unknown policy {p!r}; choose from {[*ALL_POLICIES, *PIPELINE_VERSION]}"
+            )
     return out, skipped
 
 
@@ -215,6 +267,7 @@ def write_run(
     spend: SpendInfo,
     name: str,
     run: tuple[str, Path, datetime] | None = None,
+    items_file: Path | None = None,
 ) -> Path:
     """`run`: (run_id, run_dir, ts) from `new_run_dir`, when the directory was made before
     the policies ran (the pipeline writes its spans into it)."""
@@ -240,6 +293,7 @@ def write_run(
             per_source=per_source,
             split=cfg.data.split,
             near_dups_excluded=cfg.data.exclude_near_dups,
+            items_file=str(items_file) if items_file else None,
         ),  # fmt: skip
         tier_models={t: models.tier_role(t).model for t in cfg.tiers},
         judge=cfg.judge.model if mode is Mode.LIVE else "SPROUT stored judge scores",
@@ -259,7 +313,7 @@ def write_run(
     with (run_dir / "sample.jsonl").open("w") as f:
         for it in items:
             row = {"id": it.id, "source": it.source, "prompt": it.prompt,
-                   "golden_answer": it.golden_answer}  # fmt: skip
+                   "golden_answer": it.golden_answer, "grading": it.grading}  # fmt: skip
             f.write(json.dumps(row) + "\n")
     meta = {
         "run_id": run_id,
@@ -282,10 +336,14 @@ async def amain(args: argparse.Namespace) -> None:
     from bench.settings import load_config, load_models
 
     cfg = load_config(args.config, args.data_root)
+    if args.max_usd is not None:
+        cfg = cfg.model_copy(update={"live": cfg.live.model_copy(update={"max_usd": args.max_usd})})
     models = load_models(cfg)
     mode = Mode(args.mode)
     policies = ALL_POLICIES if args.systems == "all" else args.systems.split(",")
-    items = load_items(cfg, models)
+    items = load_item_file(args.items) if args.items else load_items(cfg, models)
+    if args.items and mode is Mode.REPLAY:
+        raise SystemExit("--items (public eval set) has no stored answers: use --mode live")
     if args.exclude:
         # Prompts used for tuning (D-032): a JSON list of item ids, or {"exclude": [...]}.
         raw = json.loads(args.exclude.read_text())
@@ -327,7 +385,28 @@ async def amain(args: argparse.Namespace) -> None:
             judge = Judge(cfg, client)
             env = RunEnv(cfg, models, mode, client, judge)
             run = new_run_dir(cfg, args.name or cfg.run_name)
-            outcomes, skipped = await run_policies(items, policies, env, factory, run[1])
+            # --chunk (D-037): every policy runs on each chunk before the next starts, and
+            # a chunk starts only if its estimate fits under the cap, so a stopped run
+            # stays paired (all policies on the same prompts).
+            size = args.chunk or len(items)
+            outcomes, skipped = {}, {}
+            done: list[BenchItem] = []
+            for k in range(0, len(items), size):
+                part = items[k : k + size]
+                need = estimate_live_usd(cfg, models, part, policies)["total"]
+                if client.spent_usd + need > cfg.live.max_usd:
+                    print(
+                        f"stopping before prompt {k + 1}: spent ${client.spent_usd:.3f} + "
+                        f"next chunk ~${need:.3f} > cap ${cfg.live.max_usd:.2f}"
+                    )
+                    break
+                o, sk = await run_policies(part, policies, env, factory, run[1])
+                for p, rows in o.items():
+                    outcomes.setdefault(p, []).extend(rows)
+                skipped.update(sk)
+                done += part
+                print(f"  {len(done)} prompts done, spent ${client.spent_usd:.3f}")
+            items = done
         pipe = sum(o.usd for p in PIPELINE_POLICIES for o in outcomes.get(p, []))
         spend = SpendInfo(
             answers_usd=round(client.spent_usd - judge.spent_usd - pipe, 4),
@@ -336,7 +415,16 @@ async def amain(args: argparse.Namespace) -> None:
         )
 
     run_dir = write_run(
-        cfg, models, mode, items, outcomes, skipped, spend, args.name or cfg.run_name, run
+        cfg,
+        models,
+        mode,
+        items,
+        outcomes,
+        skipped,
+        spend,
+        args.name or cfg.run_name,
+        run,
+        args.items,
     )
     print(f"run dir: {run_dir}")
     print((run_dir / "report.md").read_text())
@@ -366,6 +454,11 @@ def main() -> None:
         help="JSON list of item ids to skip (e.g. the tuning split, D-032)",
     )
     ap.add_argument("--name", default=None, help="run name (default: bench.run_name)")
+    ap.add_argument("--items", type=Path, default=None,
+                    help="frozen item file instead of the SPROUT sample (D-037)")  # fmt: skip
+    ap.add_argument("--max-usd", type=float, default=None, help="override live.max_usd")
+    ap.add_argument("--chunk", type=int, default=None,
+                    help="live: all policies per N-prompt chunk; stop at cap")  # fmt: skip
     ap.add_argument("--dry-run", action="store_true", help="live: print the cost estimate, exit")
     ap.add_argument("--no-charts", action="store_true")
     asyncio.run(amain(ap.parse_args()))

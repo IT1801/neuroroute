@@ -1,0 +1,34 @@
+{
+  "file": "public_eval_300.jsonl",
+  "seed": 20261207,
+  "per_dataset": 75,
+  "pilot": 40,
+  "rows": 300,
+  "sources": {
+    "gsm8k": {
+      "repo": "openai/gsm8k",
+      "path": "main/test",
+      "license": "MIT",
+      "split_rows": 1319
+    },
+    "arc_challenge": {
+      "repo": "allenai/ai2_arc",
+      "path": "ARC-Challenge/test",
+      "license": "CC-BY-SA-4.0",
+      "split_rows": 1172
+    },
+    "truthfulqa": {
+      "repo": "truthfulqa/truthful_qa",
+      "path": "generation/validation",
+      "license": "Apache-2.0",
+      "split_rows": 817
+    },
+    "nq_open": {
+      "repo": "google-research-datasets/nq_open",
+      "path": "nq_open/validation",
+      "license": "CC-BY-SA-3.0",
+      "split_rows": 3610
+    }
+  },
+  "decision": "D-037"
+}

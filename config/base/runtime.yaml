@@ -85,3 +85,5 @@ wiring:
   vision_router: neuroroute.api.deps:build_vision_router
   ingestor: neuroroute.api.deps:build_ingestor
   signal_extractor: neuroroute.api.deps:build_signal_extractor
+  # V2 only (D-036): built when a request asks for V2 (API `version: v2`), never for V1.
+  jev_router: neuroroute.api.deps:build_jev_router

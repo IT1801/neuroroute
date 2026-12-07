@@ -1,11 +1,14 @@
 """HTTP API: `make serve` (uvicorn neuroroute.api.app:create_app --factory).
 
-POST /v1/ask {"text": "...", "mode": "replay" | "live"} runs one query through the same
-runtime as the CLI and returns the Response plus the planner's decision. The DAG UI's
-query box calls it (user decision 2026-12-06, D-027); spans go to the same
+POST /v1/ask {"text": "...", "mode": "replay" | "live", "version": "v1" | "v2"} runs one
+query through the same runtime as the CLI and returns the Response plus the planner's
+decision. The DAG UI's query box calls it (user decision 2026-12-06, D-027); spans go to the same
 runs/live/spans.jsonl the UI tails.
 
-One runtime per mode is built on first use and kept loaded (router, encoder, detectors),
+Version (D-036, per request): v1 = our router + LLM verifier (default); v2 = Jev routes and
+verifies, live mode only, 503 when the Jev key is not configured.
+
+One runtime per (mode, version) is built on first use and kept loaded (router, encoder, detectors),
 so only the first query in each mode pays the boot cost. Runtimes hold no per-request
 state (Context carries it), so concurrent requests are safe.
 
@@ -32,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from neuroroute.api.explain import Step, explain
 from neuroroute.api.ui_data import ui_router
-from neuroroute.core.contracts.enums import RunMode
+from neuroroute.core.contracts.enums import RouterVersion, RunMode
 from neuroroute.core.contracts.plan import TierChoice
 from neuroroute.core.contracts.trace import Response
 from neuroroute.core.errors import AuthError, ConfigError, NotWired, ReplayMiss
@@ -45,6 +48,7 @@ API_CONFIG = "api.yaml"
 class AskIn(BaseModel):
     text: str = Field(min_length=1)
     mode: RunMode = RunMode.REPLAY
+    version: RouterVersion = RouterVersion.V1
 
 
 class AskOut(BaseModel):
@@ -57,14 +61,15 @@ class AskOut(BaseModel):
 
 class _Runtimes:
     def __init__(self) -> None:
-        self._rt: dict[RunMode, Runtime] = {}
+        self._rt: dict[tuple[RunMode, RouterVersion], Runtime] = {}
         self._lock = asyncio.Lock()
 
-    async def get(self, mode: RunMode) -> Runtime:
+    async def get(self, mode: RunMode, version: RouterVersion) -> Runtime:
         async with self._lock:
-            if mode not in self._rt:
-                self._rt[mode] = await build_runtime(mode)
-            return self._rt[mode]
+            key = (mode, version)
+            if key not in self._rt:
+                self._rt[key] = await build_runtime(mode, version=version)
+            return self._rt[key]
 
     async def aclose(self) -> None:
         for rt in self._rt.values():
@@ -116,13 +121,17 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/ask")
     async def ask(body: AskIn, x_live_passcode: str | None = Header(default=None)) -> AskOut:
+        if body.version is RouterVersion.V2 and body.mode is not RunMode.LIVE:
+            raise HTTPException(
+                status_code=400, detail="V2 (Jev) runs in live mode only. Switch to live."
+            )
         if body.mode is RunMode.LIVE:
             if passcode and not hmac.compare_digest(x_live_passcode or "", passcode):
                 raise HTTPException(status_code=403, detail="Live mode needs the passcode.")
             if why := limiter.take():
                 raise HTTPException(status_code=429, detail=f"{why}; try again later.")
         try:
-            rt = await runtimes.get(body.mode)
+            rt = await runtimes.get(body.mode, body.version)
             resp, trace = await rt.run_with_trace(rt.new_request(body.text.strip()))
         except ReplayMiss as e:
             raise HTTPException(

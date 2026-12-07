@@ -27,26 +27,36 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import httpx
+import yaml
+from pydantic import BaseModel, ValidationError
 
 from neuroroute.core.budget import initial_budget
 from neuroroute.core.clock import Clock, SystemClock
-from neuroroute.core.config import Config, ResolvedPaths
+from neuroroute.core.config import (
+    Config,
+    JevConnection,
+    JevRouterConfig,
+    JevVerifierConfig,
+    ResolvedPaths,
+    RouterKnob,
+)
 from neuroroute.core.context import Context
-from neuroroute.core.contracts.enums import Modality, Risk, RunMode, ToolName
+from neuroroute.core.contracts.enums import Modality, Risk, RouterVersion, RunMode, ToolName
 from neuroroute.core.contracts.graded import Graded
 from neuroroute.core.contracts.request import Attachment, Request
 from neuroroute.core.contracts.trace import Response, Trace
 from neuroroute.core.encoder import QueryEmbedder, QueryEmbedding, SharedResources
-from neuroroute.core.errors import AuthError, ConfigError, NotWired
+from neuroroute.core.errors import AuthError, ConfigError, NotWired, ProviderError
 from neuroroute.core.ids import request_id
-from neuroroute.core.log import configure
+from neuroroute.core.log import configure, get_logger, log_event
 from neuroroute.core.registry import resolve
 from neuroroute.core.sink import TelemetrySink
 from neuroroute.pipeline._records import RunInfo
 from neuroroute.pipeline.confidence.base import Verifier
+from neuroroute.pipeline.confidence.signals.jev_verifier import JevVerifier
 from neuroroute.pipeline.confidence.signals.replay_stand_in import ReplayStandInVerifier
 from neuroroute.pipeline.confidence.signals.verifier import ModelVerifier
 from neuroroute.pipeline.estimator.base import (
@@ -62,6 +72,7 @@ from neuroroute.pipeline.planner.planner import QueryPrefetchPlanner
 from neuroroute.pipeline.signals.cache import AnswerCache, ReflexProbe, ReflexT0Probe
 from neuroroute.providers.cassette.store import CassetteMode, CassetteStore
 from neuroroute.providers.cassette.transport import CassetteTransport
+from neuroroute.providers.jev.typesafe import TypeSafeJevClient
 from neuroroute.providers.models.base import ModelClient
 from neuroroute.providers.models.openrouter import OpenRouterClient
 from neuroroute.providers.models.sprout_replay import (
@@ -73,6 +84,8 @@ from neuroroute.settings import Settings, config_sha, load_settings
 from neuroroute.storage.local_jsonl import JsonlSink
 
 _UNSET: Any = object()
+log = get_logger(__name__)
+M = TypeVar("M", bound=BaseModel)
 
 
 def no_escalation(settings: Settings) -> Settings:
@@ -146,6 +159,8 @@ class Runtime:
         clock: Clock,
         replay: SproutReplayClient | None,
         http: httpx.AsyncClient | None,
+        version: RouterVersion = RouterVersion.V1,
+        extra_http: list[httpx.AsyncClient] | None = None,
     ) -> None:
         self.settings = settings
         self.mode = mode
@@ -153,7 +168,8 @@ class Runtime:
         self.sink = sink
         self.clock = clock
         self.replay = replay
-        self._http = http
+        self.version = version
+        self._http = [h for h in (http, *(extra_http or [])) if h is not None]
 
     @property
     def cfg(self) -> Config:
@@ -181,8 +197,8 @@ class Runtime:
         return await self.orchestrator.run_with_trace(request, ctx or self.new_context(request))
 
     async def aclose(self) -> None:
-        if self._http is not None:
-            await self._http.aclose()
+        for h in self._http:
+            await h.aclose()
 
 
 def make_context(
@@ -231,16 +247,9 @@ def _embedder(tier: object) -> QueryEmbedder | None:
 
 def api_key(cfg: Config, paths: ResolvedPaths) -> str:
     names = cfg.runtime.openrouter.api_key_env
-    for n in names:
-        if os.environ.get(n):
-            return os.environ[n]
-    for root in (paths.output_root, paths.data_root):
-        env = root / cfg.runtime.openrouter.dotenv_file
-        if env.exists():
-            vals = _dotenv(env)
-            for n in names:
-                if vals.get(n):
-                    return vals[n]
+    key = _secret(names, cfg.runtime.openrouter.dotenv_file, paths)
+    if key is not None:
+        return key
     raise AuthError(f"live mode needs an OpenRouter key in one of {names} (env or .env)")
 
 
@@ -269,6 +278,102 @@ def _live_client(cfg: Config, paths: ResolvedPaths) -> tuple[OpenRouterClient, h
     return OpenRouterClient(http, api_key(cfg, paths)), http
 
 
+# --------------------------------------------------------------------------- V2 (Jev)
+
+JEV_CONNECTION = "jev.yaml"
+JEV_ROUTER = "jev_router.yaml"
+JEV_VERIFIER = "jev_verifier.yaml"
+
+
+@dataclass(frozen=True)
+class JevSetup:
+    conn: JevConnection
+    router: JevRouterConfig
+    verifier: JevVerifierConfig
+
+
+def _jev_file(paths: ResolvedPaths, name: str, model: type[M]) -> M:
+    path = paths.config(name)
+    if not path.exists():
+        raise ConfigError(f"V2 needs {path}")
+    try:
+        return model.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+    except ValidationError as e:
+        raise ConfigError(f"invalid V2 config {path}:\n{e}") from e
+
+
+def load_jev(paths: ResolvedPaths) -> JevSetup:
+    return JevSetup(
+        conn=_jev_file(paths, JEV_CONNECTION, JevConnection),
+        router=_jev_file(paths, JEV_ROUTER, JevRouterConfig),
+        verifier=_jev_file(paths, JEV_VERIFIER, JevVerifierConfig),
+    )
+
+
+def _secret(names: list[str], dotenv_file: str, paths: ResolvedPaths) -> str | None:
+    for n in names:
+        if os.environ.get(n):
+            return os.environ[n]
+    for root in (paths.output_root, paths.data_root):
+        env = root / dotenv_file
+        if env.exists():
+            vals = _dotenv(env)
+            for n in names:
+                if vals.get(n):
+                    return vals[n]
+    return None
+
+
+def v2_settings(settings: Settings, jev: JevSetup) -> Settings:
+    """V2's config (D-036): the evaluated Jev rules and knob, and its own answer cache."""
+    rp = jev.router.pipeline
+    cfg = settings.cfg
+    planner = cfg.thresholds.planner.model_copy(
+        update={
+            "tools_force_t2": True,
+            "tool_probability_threshold": rp.tool_probability_threshold,
+            "router_knob": RouterKnob(a=rp.knob_a, b=rp.knob_b),
+            "router_knob_override": None,
+        }
+    )
+    t0 = cfg.tiers.t0
+    t0 = t0.model_copy(
+        update={
+            "cache": t0.cache.model_copy(update={"path_template": rp.answer_cache_path_template})
+        }
+    )
+    cfg = cfg.model_copy(
+        update={
+            "thresholds": cfg.thresholds.model_copy(update={"planner": planner}),
+            "tiers": cfg.tiers.model_copy(update={"t0": t0}),
+        }
+    )
+    return _with_cfg(settings, cfg)
+
+
+def jev_key(paths: ResolvedPaths, conn: JevConnection) -> str:
+    key = _secret(conn.api_key_env, conn.dotenv_file, paths)
+    if key is None:
+        raise ConfigError(f"V2 needs the Jev key: set one of {conn.api_key_env} (env or .env)")
+    return key
+
+
+def _jev_client(
+    cfg: Config, paths: ResolvedPaths, conn: JevConnection, key: str
+) -> tuple[TypeSafeJevClient, httpx.AsyncClient]:
+    mode = CassetteMode(os.environ.get(cfg.runtime.cassette.env_var, CassetteMode.OFF.value))
+    transport = CassetteTransport(
+        httpx.AsyncHTTPTransport(), CassetteStore(paths.output(cfg.runtime.cassette.dir)), mode
+    )
+    http = httpx.AsyncClient(
+        transport=transport,
+        timeout=httpx.Timeout(None, connect=conn.connect_timeout_ms / 1e3),
+        limits=httpx.Limits(keepalive_expiry=conn.keepalive_s),
+    )
+    url = os.environ.get(conn.base_url_env) or conn.base_url
+    return TypeSafeJevClient(http, url, key), http
+
+
 async def build_runtime(
     mode: RunMode | None = None,
     settings: Settings | None = None,
@@ -276,12 +381,23 @@ async def build_runtime(
     overrides: Overrides | None = None,
     sink: TelemetrySink | None = None,
     clock: Clock | None = None,
+    version: RouterVersion = RouterVersion.V1,
 ) -> Runtime:
+    """`version` v2 (D-036): Jev routes and verifies; live mode only, needs the Jev key
+    (ConfigError otherwise). v1 never reads the Jev files."""
     st = settings or load_settings()
+    run_mode = mode or st.cfg.runtime.mode_default
+    jev: JevSetup | None = None
+    key = ""
+    if version is RouterVersion.V2:
+        if run_mode is not RunMode.LIVE:
+            raise ConfigError("V2 (Jev) runs in live mode only")
+        jev = load_jev(st.paths)
+        key = jev_key(st.paths, jev.conn)  # before any other work: 503 at once without it
+        st = v2_settings(st, jev)
     cfg, paths = st.cfg, st.paths
     configure(cfg.runtime.telemetry.log_level)
     ov = overrides or Overrides()
-    run_mode = mode or cfg.runtime.mode_default
     w = cfg.runtime.wiring
 
     replay: SproutReplayClient | None = None
@@ -309,7 +425,25 @@ async def build_runtime(
     verifier = ov.verifier or (
         ReplayStandInVerifier() if run_mode is RunMode.REPLAY else ModelVerifier(models)
     )
+    jev_http: httpx.AsyncClient | None = None
+    v2_risk: RiskAssessor | None = None
+    v2_tools: ToolPredictor | None = None
     tier_est = ov.tier_estimator
+    if jev is not None:
+        # V2: one Jev call routes (risk, tools, tier); Jev verifies, the LLM verifier is
+        # the fallback. The V1 router is not loaded.
+        client, jev_http = _jev_client(cfg, paths, jev.conn, key)
+        try:  # open the TLS connection now, not on the first request (user decision)
+            await client.warm_up(jev.conn.warmup_url)
+        except ProviderError as e:
+            log_event(log, "jev_warmup_failed", error=str(e))  # calls fall back as designed
+        if w.jev_router is None:
+            raise ConfigError("V2 needs runtime.yaml wiring.jev_router")
+        v2_risk, v2_tools, v2_tier = resolve(w.jev_router)(cfg, paths, client, jev.conn)
+        if tier_est is _UNSET:
+            tier_est = v2_tier
+        if ov.verifier is None:
+            verifier = JevVerifier(client, jev.verifier, jev.conn, fallback=verifier)
     if tier_est is _UNSET:
         tier_est = await asyncio.to_thread(_wired, w.tier_estimator, cfg, paths)
     embedder = _embedder(tier_est) if ov.embedder is _UNSET else ov.embedder
@@ -328,9 +462,15 @@ async def build_runtime(
         models=models,
         verifier=verifier,
         tier_estimator=tier_est,
-        risk=ov.risk or _wired(w.risk_assessor, cfg, paths, shared) or NotWiredRiskAssessor(),
+        risk=(
+            ov.risk
+            or v2_risk
+            or _wired(w.risk_assessor, cfg, paths, shared)
+            or NotWiredRiskAssessor()
+        ),
         tool_predictor=(
             ov.tool_predictor
+            or v2_tools
             or _wired(w.tool_predictor, cfg, paths, shared)
             or NotWiredToolPredictor()
         ),
@@ -352,7 +492,7 @@ async def build_runtime(
             if ov.signals is _UNSET
             else ov.signals
         ),
-        info=RunInfo(config_sha=st.config_sha, git_sha=st.git_sha),
+        info=RunInfo(config_sha=st.config_sha, git_sha=st.git_sha, version=version),
         embedder=embedder,
     )
     return Runtime(
@@ -363,6 +503,8 @@ async def build_runtime(
         clock=clock or SystemClock(),
         replay=replay,
         http=http,
+        version=version,
+        extra_http=[jev_http] if jev_http is not None else None,
     )
 
 
@@ -378,9 +520,16 @@ class BenchBinding:
     answers by exact prompt text, which identifies the SPROUT key (`item.id`).
     """
 
-    def __init__(self, settings: Settings, mode: RunMode, spans_path: Path) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        mode: RunMode,
+        spans_path: Path,
+        version: RouterVersion = RouterVersion.V1,
+    ) -> None:
         self.settings = settings
         self.mode = mode
+        self.version = version
         self.clock: Clock = SystemClock()
         self.sink: TelemetrySink = JsonlSink(spans_path)
         self._rt: Runtime | None = None
@@ -396,7 +545,11 @@ class BenchBinding:
         async with self._lock:
             if self._rt is None:
                 self._rt = await build_runtime(
-                    self.mode, self.settings, sink=self.sink, clock=self.clock
+                    self.mode,
+                    self.settings,
+                    sink=self.sink,
+                    clock=self.clock,
+                    version=self.version,
                 )
             return self._rt
 
@@ -409,16 +562,28 @@ BENCH_SPANS_FILE = "spans.jsonl"
 BENCH_FALLBACK_DIR = "runs/bench"  # only when the caller gives no run directory
 
 
-def bench_pipeline(mode: Any, escalation: bool, spans_dir: Path | None = None) -> BenchBinding:
+def bench_pipeline(
+    mode: Any, escalation: bool, spans_dir: Path | None = None, version: str = "v1"
+) -> BenchBinding:
     """bench.yaml `pipeline.factory`: `fn(mode, escalation, spans_dir) -> PipelineBinding`.
 
     `mode` is the harness's Mode ("replay" | "live"). `escalation=False` applies
     `no_escalation` (route once). Both apply `without_answer_cache`. Spans and traces go to
     `<spans_dir>/spans.jsonl` (bench.run passes the run directory), never to the live UI
     file (user decision 2026-12-05). Without `spans_dir` they go to `runs/bench/`.
+    `version` "v2" (D-036): Jev routes and verifies (live only).
     """
     st = without_answer_cache(load_settings())
     if not escalation:
         st = no_escalation(st)
     out_dir = spans_dir if spans_dir is not None else st.paths.output(BENCH_FALLBACK_DIR)
-    return BenchBinding(st, RunMode(str(getattr(mode, "value", mode))), out_dir / BENCH_SPANS_FILE)
+    v = RouterVersion(version)
+    if v is RouterVersion.V2:
+        # Contexts are made before the runtime exists: they must carry V2's knob already.
+        st = v2_settings(st, load_jev(st.paths))
+    return BenchBinding(
+        st,
+        RunMode(str(getattr(mode, "value", mode))),
+        out_dir / BENCH_SPANS_FILE,
+        v,
+    )

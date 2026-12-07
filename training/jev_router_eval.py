@@ -28,6 +28,7 @@ import json
 import random
 import time
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -67,6 +68,7 @@ async def _ask(
     body: dict[str, Any],
     cfg: dict[str, Any],
     cache: dict[str, Any],
+    cache_path: Path = CACHE,
 ) -> dict[str, Any]:
     ck = _ckey(body)
     if ck in cache:
@@ -97,7 +99,7 @@ async def _ask(
             await asyncio.sleep(2**attempt + random.random())  # noqa: S311 - jitter
     if rec["ok"]:
         cache[ck] = rec
-        with CACHE.open("a") as f:
+        with cache_path.open("a") as f:
             f.write(json.dumps(rec) + "\n")
     return rec
 

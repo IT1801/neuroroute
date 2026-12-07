@@ -29,6 +29,8 @@ from typing import Any, Protocol
 
 from bench.contracts import BenchItem, ItemOutcome, ResponseView
 from bench.env import RunEnv, text_matches
+from bench.judge import grade
+from bench.live import SpendCapReached
 from bench.settings import Mode
 
 ABSTAIN_STATUS = "low_confidence"
@@ -64,6 +66,14 @@ async def _one(
         # new-account rpm) is re-run after live.rate_limit_wait_s, at most live.max_retries
         # times (D-032). Every attempt's spend counts toward the cap; the last attempt is kept.
         for attempt in range(_rate_limit_attempts(env)):
+            if env.client is not None:
+                try:  # the pipeline's own calls are not cap-checked; stop before starting one
+                    env.client.check_cap()
+                except SpendCapReached as e:
+                    return ItemOutcome(
+                        **base, tier_path=[], score=None, usd=0.0, latency_ms=math.nan,
+                        latency_estimated=estimated, status="error", error=str(e),
+                    )  # fmt: skip
             try:
                 req = binding.make_request(item)
                 ctx = binding.make_context(req)
@@ -92,7 +102,7 @@ async def _one(
     else:
         # An abstention is still graded: the "abstentions judged" column needs it (Q-A4-3).
         _, judge = env.require_live()
-        score, e = await judge.score(item.prompt, item.golden_answer or "", resp.text)
+        score, e = await grade(judge, item, resp.text)
         err = e or None
     return ItemOutcome(
         **base,

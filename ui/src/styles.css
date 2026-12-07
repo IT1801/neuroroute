@@ -1310,6 +1310,10 @@ code,
   color: var(--accent);
   font-weight: 600;
 }
+.seg button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 
 .qb-input {
   flex: 1 1 320px;

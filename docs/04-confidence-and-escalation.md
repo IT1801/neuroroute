@@ -260,6 +260,10 @@ and are not used by this runtime. Numeric values in the YAML were approved by th
 | tiers.yaml | `prompts.carry_forward`, `carry_forward_block` | an escalated attempt sees the failed answer and the verifier's reason |
 | tiers.yaml | `top_tier_fail` | FAIL at T3: `flag` returns T3's answer as status `unverified` (D-032, default); `abstain` is the D-010 behaviour (`low_confidence`) |
 | tiers.yaml | `alerts.{low_confidence,low_confidence_no_reason,no_answer}` | text of `Response.alert` when the returned answer did not pass its final verifier check, at any tier (D-034); `{reason}` = the verifier's reason |
+| jev.yaml | `base_url`, `base_url_env`, `api_key_env`, `dotenv_file`, `connect_timeout_ms`, `price_in_per_mtok` | V2 only (D-036): the TypeSafe System One endpoint, where the key is read from (never this file), and the $ / 1M input tokens every Jev span is billed at |
+| jev_router.yaml | `pipeline.{timeout_ms,risk_t3_probability,tool_probability_threshold,knob_a,knob_b,knob_source,answer_cache_path_template}` | V2 routing (D-036): Jev call timeout (no retry; failure → T3), the evaluated rule thresholds, the tier knob chosen on calibration, and V2's own answer cache |
+| jev_verifier.yaml | `questions`, `pipeline.{timeout_ms,rule,pass_threshold,threshold_source}` | V2 verifier (D-036): the three yes/no checks, the Jev timeout (no retry; failure → the LLM verifier), how the three P(yes) combine, and the PASS threshold set on calibration |
+| runtime.yaml | `wiring.jev_router` | V2's factory for risk, tools and tier odds over one Jev call; built only when a request asks for V2 |
 | tiers.yaml | `tiers.T*.tools.offer_only_when_predicted` | offer native tool calling only when the estimator predicted a tool (D-032); otherwise the model answers in one call |
 
 Escalation: FAIL → one tier up (T1→T2→T3); FAIL at T3 → with `top_tier_fail: flag`

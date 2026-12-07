@@ -83,6 +83,17 @@ bench:
     # once per prompt (escalation all the way up). Upper bound, deliberately.
     chars_per_token_est: 4.0  # same as training label_pilot
     cache_dir: runs/bench-cache
+    # D-037: spend estimate per prompt for items without SPROUT token counts (public eval
+    # set). Billed per prompt in the D-032 200-prompt live run: B0 $0.878 / 200, V1
+    # $0.724 / 200 (incl. verifier, tools, escalation), judge ~$0.0001 per answer. V2 has
+    # no live run yet: upper end of its estimate (0.39x of GPT-4o routed offline + tools).
+    per_prompt_usd_est:
+      B0_always_T3: 0.0044
+      B1_always_T1: 0.0002
+      neuroroute: 0.0036
+      neuroroute_no_escalation: 0.0030
+      neuroroute_v2: 0.0030
+      judge: 0.0001
 
   judge:
     # User decision: same judge as training/live_check.py, same frozen prompt.

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from neuroroute.core.context import Context
 from neuroroute.core.contracts.confidence import FAIL_SCORE, PASS_SCORE
 from neuroroute.core.contracts.decision import Attempt
-from neuroroute.core.contracts.enums import LatencySource, Status, Tier
+from neuroroute.core.contracts.enums import LatencySource, RouterVersion, Status, Tier
 from neuroroute.core.contracts.plan import TierChoice
 from neuroroute.core.contracts.request import Request
 from neuroroute.core.contracts.signals import GateResult, Signals
@@ -20,6 +20,7 @@ from neuroroute.core.ids import trace_id
 class RunInfo:
     config_sha: str
     git_sha: str
+    version: RouterVersion = RouterVersion.V1  # D-036: which router + verifier answered
 
 
 def finish(
@@ -69,6 +70,7 @@ def finish(
             if a.confidence.verdict is not None
         ],
         alert=alert,
+        version=info.version,
         mode=ctx.mode,
         latency_estimated=estimated,
         replay_tokens_capped=sum(
@@ -96,5 +98,6 @@ def finish(
         spans=list(ctx.spans),
         config_sha=info.config_sha,
         git_sha=info.git_sha,
+        version=info.version,
     )
     return resp, trace

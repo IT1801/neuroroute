@@ -1,0 +1,18 @@
+# Connection to Jev (TypeSafe System One), used by V2 only (D-036): jev_router.yaml routes,
+# jev_verifier.yaml verifies. Read by neuroroute.runtime into core/config.py:JevConnection.
+# The key is a secret: env JEV_API_KEY or .env, never this file (Cloud Run: Secret Manager).
+
+base_url: https://api.typesafe.ai/v1/systemone   # TypeSafe docs; checked 2026-12-07
+base_url_env: JEV_BASE_URL                         # wins when set
+api_key_env: [JEV_API_KEY]
+dotenv_file: .env
+# User decision 2026-12-07: opening a TLS connection to TypeSafe took 3.5-19 s on slow
+# networks (the public pilot's Jev calls all failed at the old 1 s). The connection is
+# opened once at V2 startup (`warmup_url`, free) and kept open; per-call limits stay
+# in jev_router.yaml / jev_verifier.yaml (1.5 s).
+connect_timeout_ms: 10000
+warmup_url: https://api.typesafe.ai/v1/models   # GET, lists models, not billed
+keepalive_s: 300          # keep the idle connection this long (httpx default: 5 s)
+# TypeSafe's published price, $ per 1M input tokens (output is not billed). Every Jev span
+# records tokens_in x this, so V2's cost includes its routing and verification calls.
+price_in_per_mtok: 0.042

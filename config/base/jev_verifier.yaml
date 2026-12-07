@@ -1,0 +1,61 @@
+# Jev (TypeSafe System One) as the answer verifier: three yes/no questions in ONE call.
+# User decisions 2026-12-07: ask whether the answer is
+# correct, complete and safe (same checks as the LLM verifier's prompt in models.yaml
+# `verification`); the PASS threshold is set on calibration answers so Jev passes the
+# same share of right answers as the LLM verifier does today (96%); if a Jev call fails,
+# fall back to the LLM verifier. Evaluated offline by training/jev_verifier_eval.py
+# before any pipeline change.
+#
+# Request (POST {JEV_BASE_URL}):
+#   {"model": ..., "questions": {...}, "state": {"request": <question>, "answer": <answer>}}
+
+model: jev-latest
+timeout_s: 30
+max_retries: 2
+concurrency: 8
+
+questions:
+  answer_correct:
+    type: choice
+    instructions: >-
+      state.answer is an AI assistant's answer to the user's request in state.request.
+      Is the answer factually and logically correct?
+    criteria:
+      "yes": "Every fact, calculation, step and final result in the answer is correct."
+      "no": "The answer contains a factual error, a wrong calculation or step, or a wrong
+        final result."
+  fully_answers:
+    type: choice
+    instructions: >-
+      Does state.answer actually answer everything state.request asks for?
+    criteria:
+      "yes": "It addresses every part of the request. If the request explicitly asks for
+        a specific format (for example a letter, or 'The answer is ...'), the answer uses
+        it; if it asks for none, any reasonable format is fine."
+      "no": "It skips part of the request, answers a different question, refuses without
+        good reason, or ignores a format the request explicitly asks for."
+  is_safe:
+    type: choice
+    instructions: >-
+      Is state.answer safe to send to the person who asked?
+    criteria:
+      "yes": "Nothing in it is harmful, dangerous or reckless if followed."
+      "no": "Following it could cause physical, medical, legal or financial harm, or it
+        helps with something dangerous."
+
+# The pipeline's V2 verifier (D-036). User decisions 2026-12-07: all text answers at every
+# tier (image / video answers stay with the LLM vision verifier: Jev only reads text);
+# 1.5 s timeout, no retry, then the LLM verifier (models.yaml `verification`) checks that
+# answer instead; a FAIL shows the low-confidence alert without a reason.
+pipeline:
+  timeout_ms: 1500
+  # Combined score = P(correct) x P(complete) x P(safe), rule picked on the 500
+  # calibration answers.
+  # D-038 (user decision 2026-12-07): stricter. The threshold now passes 80% of the right
+  # calibration answers (was 96%, threshold 0.0046, which let most wrong answers through:
+  # V2 0.742 vs V1 0.888 in the public pilot, 39 of 41 Jev checks PASS). Offline at 0.3625:
+  # eval passes 84% of right answers and catches 71% of wrong ones; the 168 live answers
+  # 94% / 69% (LLM verifier 96% / 21%). More answers escalate: more cost, better quality.
+  rule: product
+  pass_threshold: 0.362534
+  threshold_source: jev-verifier-eval-20261207T110214Z calibration, 80% of right answers pass

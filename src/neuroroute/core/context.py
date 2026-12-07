@@ -12,10 +12,10 @@ estimate, `meta.latency_source` is "estimated" and `meta.measured_ms` keeps the 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypeVar
 
 from neuroroute.core.clock import Clock
 from neuroroute.core.config import Config
@@ -28,6 +28,7 @@ from neuroroute.core.ids import span_id
 from neuroroute.core.sink import TelemetrySink
 
 _EST_KEY = "_estimated_ms"
+T = TypeVar("T")
 
 
 @dataclass
@@ -36,6 +37,8 @@ class _Shared:
 
     spans: list[Span] = field(default_factory=list)
     estimated_extra_ms: float = 0.0  # Σ(estimate - measured) over estimated spans
+    # Request-scoped results computed once and shared by several components (`once`).
+    memo: dict[str, asyncio.Future[Any]] = field(default_factory=dict)
 
 
 class Context:
@@ -85,6 +88,27 @@ class Context:
     @property
     def estimated_extra_ms(self) -> float:
         return self._shared.estimated_extra_ms
+
+    async def once(self, key: str, compute: Callable[[], Awaitable[T]]) -> T:
+        """Run `compute` once per request for `key`; concurrent and later callers get the
+        same result (or the same exception). E.g. V2's three estimator components share
+        one Jev call."""
+        fut = self._shared.memo.get(key)
+        if fut is not None:
+            return await asyncio.shield(fut)
+        fut = asyncio.get_running_loop().create_future()
+        self._shared.memo[key] = fut
+        try:
+            out = await compute()
+        except asyncio.CancelledError:
+            fut.cancel()  # waiters must not hang on a computation that will never finish
+            raise
+        except Exception as e:
+            fut.set_exception(e)
+            fut.exception()  # marks it retrieved; every caller re-raises it
+            raise
+        fut.set_result(out)
+        return out
 
     def elapsed_ms(self) -> float:
         return self.clock.monotonic_ms() - self.started_mono

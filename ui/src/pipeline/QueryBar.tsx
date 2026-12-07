@@ -6,6 +6,8 @@ import { pipeline, usePipeline } from "./liveStore";
 // server (config/base/dag_ui.yaml `query.api_url`). User decision 2026-12-06 (D-027).
 
 type Mode = "replay" | "live";
+// D-036: v1 = our router + LLM verifier; v2 = Jev routes and verifies (live only).
+type Version = "v1" | "v2";
 
 interface AskResult {
   response: {
@@ -19,6 +21,7 @@ interface AskResult {
     escalations: number;
     degraded: boolean;
     mode: Mode;
+    version?: Version;
     latency_estimated: boolean;
     verifier_reasons: string[];
     // D-034: set when the answer's final verifier check did not pass.
@@ -33,6 +36,7 @@ interface Entry {
   id: number;
   query: string;
   mode: Mode;
+  version: Version;
   result?: AskResult;
   error?: string;
 }
@@ -44,6 +48,7 @@ export function QueryBar() {
   const cfg = s.hello?.query;
   const [text, setText] = useState("");
   const [mode, setMode] = useState<Mode | null>(null);
+  const [version, setVersion] = useState<Version>("v1");
   const [busy, setBusy] = useState(false);
   const [history, setHistory] = useState<Entry[]>([]);
   const [shown, setShown] = useState<number | null>(null);
@@ -52,6 +57,8 @@ export function QueryBar() {
   // Live needs a passcode on the deployed app (D-028); kept for this browser tab only.
   const [passcode, setPasscode] = useState(() => sessionStorage.getItem("nr.livePass") ?? "");
   const needPass = activeMode === "live" && !!s.hello?.live_requires_passcode;
+  // V2 calls Jev for real, so it is live-only (user decision 2026-12-07).
+  const activeVersion: Version = activeMode === "live" ? version : "v1";
   const entry = history.find((e) => e.id === shown);
 
   // Showing an entry also focuses its request in the graph (path highlight, D-027).
@@ -65,14 +72,14 @@ export function QueryBar() {
     if (!q || busy) return;
     setBusy(true);
     pipeline.connect("live"); // watch this query's spans arrive
-    const e: Entry = { id: nextId++, query: q, mode: activeMode };
+    const e: Entry = { id: nextId++, query: q, mode: activeMode, version: activeVersion };
     try {
       const headers: Record<string, string> = { "content-type": "application/json" };
       if (activeMode === "live" && passcode) headers["x-live-passcode"] = passcode;
       const r = await fetch("/v1/ask", {
         method: "POST",
         headers,
-        body: JSON.stringify({ text: q, mode: activeMode }),
+        body: JSON.stringify({ text: q, mode: activeMode, version: activeVersion }),
       });
       if (r.status === 403) sessionStorage.removeItem("nr.livePass");
       else if (r.ok && activeMode === "live" && passcode) sessionStorage.setItem("nr.livePass", passcode);
@@ -101,7 +108,7 @@ export function QueryBar() {
                   <span className={`qb-dot ${h.error ? "err" : h.result?.response.status ?? ""}`} />
                   <span className="qb-h-q">{h.query}</span>
                   <span className="qb-h-meta">
-                    {h.mode} · {h.error ? "error" : `${h.result!.response.tier_path.join("→")} · ${fmtUsd(h.result!.response.total_usd)}`}
+                    {h.mode} · {h.version.toUpperCase()} · {h.error ? "error" : `${h.result!.response.tier_path.join("→")} · ${fmtUsd(h.result!.response.total_usd)}`}
                   </span>
                 </button>
               </li>
@@ -143,6 +150,21 @@ export function QueryBar() {
             {(["replay", "live"] as const).map((m) => (
               <button key={m} role="radio" aria-checked={activeMode === m} className={activeMode === m ? "on" : ""} onClick={() => setMode(m)}>
                 {m === "replay" ? "Replay (free)" : "Live ($)"}
+              </button>
+            ))}
+          </div>
+          <div className="seg" role="radiogroup" aria-label="Router version">
+            {(["v1", "v2"] as const).map((v) => (
+              <button
+                key={v}
+                role="radio"
+                aria-checked={activeVersion === v}
+                className={activeVersion === v ? "on" : ""}
+                onClick={() => setVersion(v)}
+                disabled={v === "v2" && activeMode !== "live"}
+                title={v === "v2" && activeMode !== "live" ? "V2 (Jev) runs in live mode only" : undefined}
+              >
+                {v === "v1" ? "V1 (ours)" : "V2 (Jev)"}
               </button>
             ))}
           </div>
@@ -194,7 +216,10 @@ function ResultCard({ entry, onClose }: { entry: Entry; onClose: () => void }) {
           <div className="qb-sec">
             Answer
             <span className={`qb-status ${r.status}`}>{r.status.replace("_", " ")}</span>
-            <span className="qb-mode">{r.mode === "replay" ? "REPLAY · stored answers, estimated latency" : "LIVE"}</span>
+            <span className="qb-mode">
+              {r.mode === "replay" ? "REPLAY · stored answers, estimated latency" : "LIVE"} ·{" "}
+              {(r.version ?? entry.version) === "v2" ? "V2 · Jev routed and verified" : "V1 · our router, LLM verifier"}
+            </span>
           </div>
           {r.alert && (
             <div className="qb-alert" role="alert">

@@ -277,6 +277,8 @@ class Response(BaseModel):
     # pass (status unverified / low_confidence). None for verified answers and T0 replies.
     # Text from tiers.yaml `alerts`; includes the verifier's one-line reason.
     alert: str | None
+    # D-036: v1 = our router + LLM verifier, v2 = Jev routes and verifies (also on Trace).
+    version: Literal["v1", "v2"] = "v1"
 
 class Trace(BaseModel):
     request_id: str

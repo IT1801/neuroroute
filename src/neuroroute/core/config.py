@@ -222,6 +222,69 @@ class ThresholdsConfig(_Strict):
     replay_verifier: ReplayVerifierConfig
 
 
+# --------------------------------------------------------------------------- Jev (V2, D-036)
+# Not part of `Config`: V2 is built only when a request asks for it, so a missing or broken
+# Jev file never stops V1. Loaded by neuroroute.runtime from the config directory.
+
+
+class JevConnection(_Strict):
+    """jev.yaml: how to reach TypeSafe's System One API."""
+
+    base_url: str
+    base_url_env: str  # wins over base_url when set
+    api_key_env: list[str]
+    dotenv_file: str  # relative to output_root / data_root, like OpenRouter's
+    connect_timeout_ms: float
+    warmup_url: str  # opened once when V2 starts, so requests reuse a live connection
+    keepalive_s: float
+    price_in_per_mtok: float  # TypeSafe bills input tokens only
+
+
+class JevQuestion(_Strict):
+    type: Literal["choice"]
+    instructions: str
+    criteria: dict[str, str]
+
+
+class JevRouterPipeline(_Strict):
+    """jev_router.yaml `pipeline`: how V2 turns Jev's answers into a route."""
+
+    timeout_ms: float
+    risk_t3_probability: float  # P(high) + P(critical) at or above this -> risk HIGH -> T3
+    tool_probability_threshold: float
+    knob_a: float  # T1 if P(trivial) + P(simple) >= a
+    knob_b: float  # T2 if P(trivial..moderate) >= b, else T3
+    knob_source: str  # the run the knob was chosen in (calibration split)
+    answer_cache_path_template: str  # {mode}; separate from V1's cache (user decision)
+
+
+class JevRouterConfig(_Strict):
+    model: str
+    # Offline evaluation only (training/jev_router_eval.py): the pipeline uses `pipeline`.
+    timeout_s: float
+    max_retries: int
+    concurrency: int
+    routing_context: str  # {T1_model}, {T1_in}, {T1_out}, ... filled from models.yaml
+    questions: dict[str, JevQuestion]
+    pipeline: JevRouterPipeline
+
+
+class JevVerifierPipeline(_Strict):
+    timeout_ms: float
+    rule: Literal["product", "min", "correct_only"]
+    pass_threshold: float  # PASS iff the combined P(yes) >= this
+    threshold_source: str
+
+
+class JevVerifierConfig(_Strict):
+    model: str
+    timeout_s: float
+    max_retries: int
+    concurrency: int
+    questions: dict[str, JevQuestion]
+    pipeline: JevVerifierPipeline
+
+
 # --------------------------------------------------------------------------- runtime.yaml
 
 
@@ -284,6 +347,8 @@ class WiringConfig(_Strict):
     vision_router: str | None
     ingestor: str | None
     signal_extractor: str | None = None
+    # V2 only (D-036): factory(cfg, paths, client, conn) -> (risk, tools, tier) over Jev.
+    jev_router: str | None = None
 
 
 class RuntimeConfig(_Strict):

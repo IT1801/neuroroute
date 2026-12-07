@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from bench.contracts import BenchItem, ItemOutcome
 from bench.env import RunEnv
+from bench.judge import grade
 from bench.settings import Mode
 
 
@@ -46,7 +47,7 @@ async def answer_direct(item: BenchItem, tier: str, policy: str, env: RunEnv) ->
             status="error",
             error=rec.error,
         )
-    score, err = await judge.score(item.prompt, item.golden_answer or "", rec.text)
+    score, err = await grade(judge, item, rec.text)
     return ItemOutcome(
         **base,
         score=score,

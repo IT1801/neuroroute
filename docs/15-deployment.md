@@ -41,6 +41,7 @@ questions. The query box shows clickable examples from the extract.
 |---|---|---|
 | Secret Manager → env | `OPENROUTER_API_KEY` | needed for live mode |
 | Secret Manager → env | `NEUROROUTE_LIVE_PASSCODE` | if set, live queries need it (`x-live-passcode` header; the UI asks for it) |
+| Secret Manager → env | `JEV_API_KEY` | V2 (Jev) requests (D-036); without it V2 returns 503 and V1 is unaffected. The deploy fails if the secret does not exist |
 | env (Dockerfile) | `NEUROROUTE_OUTPUT_ROOT=/tmp/neuroroute` | spans, traces and the answer cache; on Cloud Run `/tmp` is in memory and counts toward the 2 GiB |
 | `config/base/api.yaml` | `live_passcode_env` | which env var holds the passcode |
 | `config/base/api.yaml` | `live_rate_limit.per_minute` / `per_day` | live queries across all visitors: 10 / 100 (in memory, so it relies on `--max-instances 1`) |
@@ -108,18 +109,19 @@ builds on Google's side (Cloud Build) rather than pushing the local image.
 
 ### 3. Secrets (you, once)
 
-Neither value is ever written to a file or shown on screen:
+No value is ever written to a file or shown on screen:
 
 ```bash
 set -a; source .env; set +a                  # loads OPENROUTER_API_KEY into this shell
 printf %s "$OPENROUTER_API_KEY" | gcloud secrets create openrouter-api-key --data-file=-
 read -rs "PASS?Live passcode: "; echo        # zsh; in bash: read -rsp "Live passcode: " PASS
 printf %s "$PASS" | gcloud secrets create neuroroute-live-passcode --data-file=-; unset PASS
+printf %s "$JEV_API_KEY" | gcloud secrets create jev-api-key --data-file=-   # V2, D-036
 
 # Let the Cloud Run service account read them.
 SA="$(gcloud projects describe "$(gcloud config get-value project)" \
       --format='value(projectNumber)')-compute@developer.gserviceaccount.com"
-for s in openrouter-api-key neuroroute-live-passcode; do
+for s in openrouter-api-key neuroroute-live-passcode jev-api-key; do
   gcloud secrets add-iam-policy-binding "$s" \
     --member="serviceAccount:$SA" --role=roles/secretmanager.secretAccessor
 done

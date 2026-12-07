@@ -11,7 +11,9 @@ from __future__ import annotations
 import json
 import re
 
+from bench.contracts import BenchItem
 from bench.live import LiveClient
+from bench.scoring.exact import NO_ANSWER, grade_exact
 from bench.settings import BenchConfig
 
 _SCORE_RE = re.compile(r'"correctness_score"\s*:\s*([0-9.]+)')
@@ -62,3 +64,12 @@ class Judge:
             return None, f"judge call failed: {rec.error}"
         s = parse_score(rec.text)
         return s, "" if s is not None else "judge reply had no correctness_score"
+
+
+async def grade(judge: Judge, item: BenchItem, answer: str) -> tuple[float | None, str]:
+    """(score, note) for a LIVE answer: exact match when the item says so (D-037), else
+    the judge. For exact match the note is the extracted answer, not an error."""
+    if item.grading == "judge":
+        return await judge.score(item.prompt, item.golden_answer or "", answer)
+    score, note = grade_exact(item.grading, item.golden_answer or "", answer)
+    return score, "" if note != NO_ANSWER else note

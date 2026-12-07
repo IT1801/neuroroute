@@ -20,7 +20,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from neuroroute.core.contracts.decision import Attempt
-from neuroroute.core.contracts.enums import RunMode, SpanKind, Status, TierField
+from neuroroute.core.contracts.enums import RouterVersion, RunMode, SpanKind, Status, TierField
 from neuroroute.core.contracts.plan import TierChoice
 from neuroroute.core.contracts.request import Request
 from neuroroute.core.contracts.signals import GateResult, Signals
@@ -90,6 +90,8 @@ class Response(BaseModel):
     # D-034: set when the returned answer's final verifier check did not pass (status
     # unverified / low_confidence); None for verified answers and T0 replies.
     alert: str | None = None
+    # D-036: v1 = our router + LLM verifier, v2 = Jev routes and verifies.
+    version: RouterVersion = RouterVersion.V1
     mode: RunMode
     latency_estimated: bool = False
     # REPLAY: model calls whose stored output was capped (runtime.yaml replay.max_output_tokens).
@@ -124,3 +126,4 @@ class Trace(BaseModel):
     spans: list[Span] = Field(default_factory=list)
     config_sha: str
     git_sha: str
+    version: RouterVersion = RouterVersion.V1

@@ -16,6 +16,8 @@ its own YAML file from the settings' config directory (`paths.config(...)`).
   gate). Output goes to Trace.signals only; it never influences routing.
 - build_ingestor / build_vision_router: Agent 3's local ingest (behind the core-contract
   adapter) and rule-based VisionRouter.
+- build_jev_router: V2 only (D-036). Called by the runtime when a request asks for V2,
+  not from `wiring`, because it needs the runtime's Jev client.
 
 Blocking work (embedding the detector examples) happens here, at boot.
 """
@@ -26,7 +28,9 @@ import os
 from collections.abc import Mapping
 from typing import get_args
 
-from neuroroute.core.config import Config, ResolvedPaths
+import yaml
+
+from neuroroute.core.config import Config, JevConnection, JevRouterConfig, ResolvedPaths
 from neuroroute.core.contracts.enums import ToolName
 from neuroroute.core.encoder import SharedResources
 from neuroroute.pipeline.estimator.heuristic import (
@@ -36,6 +40,13 @@ from neuroroute.pipeline.estimator.heuristic import (
     LoadedEncoder,
     RiskExamplesConfig,
     ToolExamplesConfig,
+)
+from neuroroute.pipeline.estimator.jev import (
+    JevRiskAssessor,
+    JevRouter,
+    JevTierEstimator,
+    JevToolPredictor,
+    routing_context,
 )
 from neuroroute.pipeline.ingest.adapter import CoreIngestor
 from neuroroute.pipeline.ingest.config import load_ingest_config
@@ -47,6 +58,7 @@ from neuroroute.pipeline.signals.extract import SignalExtractor, SignalsConfig, 
 from neuroroute.pipeline.signals.lexicon import Lexicon, LexiconConfig
 from neuroroute.providers.fetch.base import load_media_fetch_config
 from neuroroute.providers.fetch.http_media import HttpMediaFetcher
+from neuroroute.providers.jev.base import JevClient
 from neuroroute.providers.tools.base import Tool
 from neuroroute.providers.tools.impls._web_cassette import CassetteMode
 from neuroroute.providers.tools.registry import ToolsConfig, build_registry
@@ -121,3 +133,15 @@ def build_ingestor(cfg: Config, paths: ResolvedPaths) -> CoreIngestor:
 
 def build_vision_router(cfg: Config, paths: ResolvedPaths) -> RuleVisionRouter:
     return RuleVisionRouter(load_vision_router_config(paths.config(MODALITY)))
+
+
+JEV_ROUTER = "jev_router.yaml"
+
+
+def build_jev_router(
+    cfg: Config, paths: ResolvedPaths, client: JevClient, conn: JevConnection
+) -> tuple[JevRiskAssessor, JevToolPredictor, JevTierEstimator]:
+    """V2 (D-036): risk, tool need and tier odds, all from ONE Jev call per request."""
+    rcfg = JevRouterConfig.model_validate(yaml.safe_load(paths.config(JEV_ROUTER).read_text()))
+    router = JevRouter(client, rcfg, conn, routing_context(rcfg, cfg))
+    return JevRiskAssessor(router), JevToolPredictor(router), JevTierEstimator(router)

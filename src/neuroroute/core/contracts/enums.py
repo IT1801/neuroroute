@@ -6,6 +6,8 @@ Additions beyond docs/09 (listed in the Agent-1 report):
   Modality.IMAGE with a video/* mime.)
 - `Domain.SAFETY` (user decision).
 - `RunMode`: live (OpenRouter) vs replay (SPROUT's stored answers).
+- `RouterVersion`: v1 = our trained router + LLM verifier; v2 = Jev routes and verifies
+  (D-036). Chosen per request in the API.
 - `TierField`: `Tier` stays an IntEnum for ordinal comparison but serialises as "T0".."T3",
   the form the UI and the trace readers expect.
 """
@@ -34,6 +36,11 @@ def _parse_tier(v: Any) -> Any:
 TierField = Annotated[
     Tier, BeforeValidator(_parse_tier), PlainSerializer(lambda t: t.name, return_type=str)
 ]
+
+
+class RouterVersion(StrEnum):
+    V1 = "v1"
+    V2 = "v2"
 
 
 class Difficulty(StrEnum):
