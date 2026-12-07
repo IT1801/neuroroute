@@ -1204,6 +1204,31 @@ without private data on PRs; patch the base image in the Dockerfile).
   setuptools bundled in the image's own pip. The Dockerfile runs `apt-get upgrade` and
   removes that pip (the app runs from uv's `/opt/venv`). Lockfile scans (Trivy) and
   `npm audit` were clean at HIGH/CRITICAL on 2026-12-08.
+- **gitleaks allowlist** (`.gitleaks.toml`): the first CI run failed on 22 false positives,
+  the `dataset_key` cache hash in `artifacts/manifest.json`. The allowlist matches only
+  that exact `dataset_key": "<hex>"` shape; a planted key in the same file is still caught.
+
+## D-043 — Dependabot proposes minor/patch only; majors are planned upgrades
+
+**Status:** accepted 2026-12-08 (user decisions after triaging the first 12 Dependabot PRs).
+
+- **Why:** the first run opened PRs for Python 3.13 → 3.15 and Node 20 → 26 (bundled into
+  one image-digest PR), vite 5 → 8, framer-motion 11 → 15, react-dom 19 without react 19,
+  `@types/node` 26 for a Node 20 runtime, and a uvicorn floor bump that would have
+  *downgraded* the lock (0.56.0 → 0.55.0). Each was either broken alone or a decision
+  dressed as a bump.
+- **Rule:** in `.github/dependabot.yml`, npm and Python ignore `semver-major`; the Docker
+  `python` and `node` images ignore major and minor, so they get digest refreshes on the
+  same tag only. Security updates are unaffected: `ignore` rules with only `update-types`
+  apply to version updates, not security updates (GitHub docs).
+- **Majors still allowed** for GitHub Actions: a new major of an action PR CI runs
+  (checkout, setup-node, setup-uv) is proven by a green PR. `google-github-actions/auth`
+  and `setup-gcloud` run only in the deploy job, so they are merged on their own and the
+  deploy watched; a failed deploy leaves the previous revision serving, and the merge is
+  reverted.
+- **Planned instead:** one UI upgrade task (react + react-dom 19, vite, plugin-react,
+  framer-motion together, tested), and Python/Node version changes as their own decisions
+  (`.python-version`, `uv.lock`, Dockerfile tags, CI together).
 
 ---
 

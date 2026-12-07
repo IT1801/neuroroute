@@ -200,7 +200,9 @@ release), Python packages by `uv.lock`, npm by `package-lock.json`. The Dockerfi
 runs `apt-get upgrade` so Debian security fixes land at each build, and removes the base
 image's own pip (its bundled urllib3 / msgpack / setuptools had CVEs; the app runs from
 uv's `/opt/venv`). Dependabot (`.github/dependabot.yml`) opens weekly PRs for actions,
-image digests, `uv.lock` and npm: minor and patch grouped, majors one at a time.
+image digests, `uv.lock` and npm: minor and patch grouped. npm and Python majors are
+ignored and the python/node images stay on their tag (digest refreshes only); majors are
+planned upgrades, and security updates still come for any version (D-043).
 
 **A scan failed?** Update the package (`uv lock --upgrade-package <name>`, `npm update`,
 or merge the Dependabot PR). If there is no fix yet and the risk does not apply, add the
