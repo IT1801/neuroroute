@@ -15,6 +15,8 @@ export interface PNodeDef {
   x: number;
   y: number;
   blurb: string;
+  /** Subtitle when the shown request ran V2 (Jev routes and checks, D-036 / D-046). */
+  v2?: string;
 }
 
 export interface PEdgeDef {
@@ -38,8 +40,8 @@ export const NODES: PNodeDef[] = [
   { id: "signals", label: "Signals", stage: "2", group: "stage", x: 480, y: 0, blurb: "length · language · trace only" },
   // Every request is probed; a hit answers at T0, a miss goes on to the estimator.
   { id: "cache", label: "Reflex cache", stage: "T0", group: "tier0", tier: "T0", x: 740, y: 0, blurb: "template / verified-answer hit" },
-  // Subtitle comes from dag_ui.yaml simulator.estimator.label (PipelineNode).
-  { id: "estimator", label: "Estimator", stage: "3", group: "judge", x: 1000, y: 0, blurb: "difficulty · risk · tools" },
+  // V1 subtitle comes from dag_ui.yaml simulator.estimator.label (PipelineNode).
+  { id: "estimator", label: "Estimator", stage: "3", group: "judge", x: 1000, y: 0, blurb: "difficulty · risk · tools", v2: "V2 · Jev: one routing call" },
   { id: "planner", label: "Planner", stage: "4", group: "stage", x: 1260, y: 0, blurb: "tier → plan DAG + budget" },
   { id: "small", label: "Small model", stage: "T1", group: "model", role: "small", tier: "T1", x: 1550, y: -210, blurb: "direct answer, no tools" },
   { id: "tools", label: "Tools", stage: "5", group: "tools", x: 1550, y: 170, blurb: "prefetch · model tool calls" },
@@ -47,7 +49,7 @@ export const NODES: PNodeDef[] = [
   { id: "large", label: "Large model", stage: "T3", group: "model", role: "large", tier: "T3", x: 1840, y: 300, blurb: "tools ≤ 2 rounds" },
   // No fixed role: the verifier model depends on the draft's family (simulator.verifier_for).
   // V1: an LLM from another family (D-008); V2: Jev (D-036). Every draft is verified.
-  { id: "verifier", label: "Verifier", stage: "all", group: "model", x: 2110, y: -160, blurb: "other family (V1) · Jev (V2)" },
+  { id: "verifier", label: "Verifier", stage: "all", group: "model", x: 2110, y: -160, blurb: "V1 · LLM, other family", v2: "V2 · Jev checks the answer" },
   { id: "confidence", label: "Confidence", stage: "6", group: "judge", x: 2380, y: 0, blurb: "verifier verdict → pass / fail" },
   { id: "escalation", label: "Escalation", stage: "7", group: "judge", x: 2640, y: 0, blurb: "stop · escalate · abstain" },
   // D-032: a FAIL at T3 still returns the answer, flagged unverified; abstain = no answer at all.

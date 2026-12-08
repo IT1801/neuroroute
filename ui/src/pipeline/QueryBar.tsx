@@ -1,13 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { fmtMs, fmtUsd } from "../shared/stats";
+import { VERSION_NAME, type RouterVersion } from "../shared/types";
 import { pipeline, usePipeline } from "./liveStore";
 
 // POST /v1/ask on the NeuroRoute API (src/neuroroute/api/app.py), proxied by the dev
 // server (config/base/dag_ui.yaml `query.api_url`). User decision 2026-12-06 (D-027).
 
 type Mode = "replay" | "live";
-// D-036: v1 = our router + LLM verifier; v2 = Jev routes and verifies (live only).
-type Version = "v1" | "v2";
+// D-036: v1 = trained router + LLM check; v2 = Jev routes and checks (live only).
+type Version = RouterVersion;
 
 interface AskResult {
   response: {
@@ -60,6 +61,8 @@ export function QueryBar() {
   // V2 calls Jev for real, so it is live-only (user decision 2026-12-07).
   const activeVersion: Version = activeMode === "live" ? version : "v1";
   const entry = history.find((e) => e.id === shown);
+  // The graph labels its Estimator / Verifier by this choice when no request is focused (D-046).
+  useEffect(() => pipeline.setQueryVersion(activeVersion), [activeVersion]);
 
   // Showing an entry also focuses its request in the graph (path highlight, D-027).
   function show(e: Entry) {
@@ -162,9 +165,15 @@ export function QueryBar() {
                 className={activeVersion === v ? "on" : ""}
                 onClick={() => setVersion(v)}
                 disabled={v === "v2" && activeMode !== "live"}
-                title={v === "v2" && activeMode !== "live" ? "V2 (Jev) runs in live mode only" : undefined}
+                title={
+                  v === "v2" && activeMode !== "live"
+                    ? "V2 · Jev runs in live mode only"
+                    : v === "v1"
+                      ? "Our trained router picks the tier; an LLM from another family checks the answer"
+                      : "Jev picks the tier and checks the answer"
+                }
               >
-                {v === "v1" ? "V1 (ours)" : "V2 (Jev)"}
+                {VERSION_NAME[v]}
               </button>
             ))}
           </div>
@@ -218,7 +227,11 @@ function ResultCard({ entry, onClose }: { entry: Entry; onClose: () => void }) {
             <span className={`qb-status ${r.status}`}>{r.status.replace("_", " ")}</span>
             <span className="qb-mode">
               {r.mode === "replay" ? "REPLAY · stored answers, estimated latency" : "LIVE"} ·{" "}
-              {(r.version ?? entry.version) === "v2" ? "V2 · Jev routed and verified" : "V1 · our router, LLM verifier"}
+              {(r.version ?? entry.version) === "v2"
+                ? "V2 · Jev routes and checks"
+                : r.mode === "replay"
+                  ? "V1 · Trained router"
+                  : "V1 · Trained router + LLM check"}
             </span>
           </div>
           {r.alert && (

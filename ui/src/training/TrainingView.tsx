@@ -95,7 +95,7 @@ function RunCard({ run }: { run: TrainingRun | undefined }) {
           </div>
         ))}
       </div>
-      {run.stub && <p className="fineprint">Stub run: Jev answers were simulated, not real calls.</p>}
+      {run.stub && <p className="fineprint">Stub run: answers were simulated, not real model calls.</p>}
     </motion.div>
   );
 }

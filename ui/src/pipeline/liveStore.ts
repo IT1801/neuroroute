@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import { clock, travelMs } from "../shared/clock";
 import { FlashStore, MAX_PARTICLES, ParticleStore, type ParticleVariant } from "../shared/particles";
 import { newAgg, Ring, type Agg } from "../shared/stats";
-import type { PipelineHello, RequestStart, Risk, Span, Tier, TraceEnd } from "../shared/types";
+import type { PipelineHello, RequestStart, Risk, RouterVersion, Span, Tier, TraceEnd } from "../shared/types";
 import { Simulator, type PipelineEvent } from "./simulator";
 import { EDGES, EDGE_IDS, fromForSpan, nodeForSpan, type ReqSeen } from "./topology";
 
@@ -83,6 +83,8 @@ class PipelineStore {
 
   selected: Selection = null;
   selectedReq: string | null = null;
+  /** The query bar's V1 / V2 choice; labels the graph when no request is focused (D-046). */
+  queryVersion: RouterVersion = "v1";
 
   private es: EventSource | null = null;
   /** In-browser simulator, running while the stream's source is "simulated" (D-028). */
@@ -390,6 +392,17 @@ class PipelineStore {
   select(sel: Selection) {
     this.selected = sel;
     this.notify(true);
+  }
+
+  setQueryVersion(v: RouterVersion) {
+    if (v === this.queryVersion) return;
+    this.queryVersion = v;
+    this.notify(true);
+  }
+
+  /** The version a request ran with: announced at its start, repeated in its trace. */
+  versionOf(r: ReqState): RouterVersion | undefined {
+    return r.start?.version ?? r.trace?.version;
   }
 
   selectReq(id: string | null) {

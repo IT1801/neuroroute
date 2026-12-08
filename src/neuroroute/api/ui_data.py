@@ -275,7 +275,7 @@ def _metrics(script: str, r: dict[str, Any]) -> tuple[list[dict[str, Any]], floa
         p95 = max([x.get("latency_p95_ms", 0) or 0 for x in stats], default=0)
         push("stand-in p50 max", p50, "ms")
         push("stand-in p95 max", p95, "ms")
-        push("ours AUC", _get(r, "systems", "ours", "heads", "small_suffices", "auc"), "auc")
+        push("V1 router AUC", _get(r, "systems", "ours", "heads", "small_suffices", "auc"), "auc")
     elif script == "live_check":
         push("billed", r.get("total_usd"), "usd")
         usd = float(r["total_usd"]) if _num(r.get("total_usd")) else 0.0

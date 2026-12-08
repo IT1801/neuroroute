@@ -40,10 +40,10 @@ export const T_NODES: TNodeDef[] = [
   // D-030 / D-033: these runs used local stand-ins (laya, startlux). The Jev API was never
   // accessed, so nothing here may be labelled as Jev results.
   { id: "jev", label: "Jev stand-ins (local)", kind: "external", x: 1620, y: -430, blurb: "laya · startlux, not Jev" },
-  { id: "jev_eval", label: "jev_eval", file: "training/experiments/jev_eval.py", kind: "script", script: "jev_eval", x: 1890, y: -330, blurb: "stand-ins vs ours (not Jev)" },
+  { id: "jev_eval", label: "jev_eval", file: "training/experiments/jev_eval.py", kind: "script", script: "jev_eval", x: 1890, y: -330, blurb: "stand-ins vs V1 router (not Jev)" },
   { id: "live_check", label: "live_check", file: "training/experiments/live_check.py", kind: "script", script: "live_check", x: 1890, y: -90, blurb: "real models + judge" },
-  // V1 = our router since the D-035 renumbering (V2 is Jev).
-  { id: "estimator_v1", label: "Estimator V1 (ours)", kind: "runtime", x: 1890, y: 250, blurb: "stage 3 of the request pipeline" },
+  // V1 = the trained router since the D-035 renumbering (V2 is Jev). Wording: D-046.
+  { id: "estimator_v1", label: "Estimator V1 · Trained router", kind: "runtime", x: 1890, y: 250, blurb: "stage 3 of the request pipeline" },
 ];
 
 const e = (from: string, to: string, variant: EdgeVariant = "main"): TEdgeDef => ({ id: `${from}->${to}`, from, to, variant });
