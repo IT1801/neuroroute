@@ -9,7 +9,7 @@ cd "$(dirname "$0")/.."
 source deploy/cloudrun/cloudrun.env
 export CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_THRESHOLD=0
 
-for d in artifacts/heads/neutral deploy/replay deploy/runs; do
+for d in artifacts/heads/neutral deploy/runs; do
   mkdir -p "$DIR/$d"
   gcloud storage rsync --recursive "$INPUTS_BUCKET/$d" "$DIR/$d"
 done

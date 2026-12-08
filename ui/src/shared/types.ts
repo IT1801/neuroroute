@@ -106,7 +106,7 @@ export interface PipelineHello {
   scenarios: { id: string; label: string }[];
   query: { default_mode: "replay" | "live"; history_max: number };
   live_requires_passcode: boolean;
-  /** Replay prompts shown as clickable chips (D-028). */
+  /** Greeting chip (T0). The 40 recorded prompts come from GET /v1/replay/prompts (D-047). */
   examples: string[];
   /** dag_ui.yaml `simulator`; the browser runs the simulator from it (D-028). */
   simulator: import("./simConfig").SimConfig;

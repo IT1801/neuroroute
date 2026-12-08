@@ -27,7 +27,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, ClassVar, TypeVar
 
 import httpx
 import yaml
@@ -46,6 +46,7 @@ from neuroroute.core.config import (
 from neuroroute.core.context import Context
 from neuroroute.core.contracts.enums import Modality, Risk, RouterVersion, RunMode, ToolName
 from neuroroute.core.contracts.graded import Graded
+from neuroroute.core.contracts.model import Completion, Prompt
 from neuroroute.core.contracts.request import Attachment, Request
 from neuroroute.core.contracts.trace import Response, Trace
 from neuroroute.core.encoder import QueryEmbedder, QueryEmbedding, SharedResources
@@ -132,6 +133,15 @@ class NotWiredToolPredictor:
         raise NotWired("Q-A1-1: no ToolPredictor wired (runtime.yaml wiring.tool_predictor)")
 
 
+class NotWiredModels:
+    """Model client of the T0-only replay runtime (D-047): never reached, raises if it is."""
+
+    name: ClassVar[str] = "not-wired"
+
+    async def complete(self, prompt: Prompt, ctx: Context) -> Completion:
+        raise NotWired("T0-only runtime: no model client")
+
+
 @dataclass
 class Overrides:
     """Ready-made components (tests, benchmark baselines). _UNSET = use wiring config."""
@@ -205,6 +215,44 @@ class Runtime:
     async def aclose(self) -> None:
         for h in self._http:
             await h.aclose()
+
+
+def _t0_only_runtime(
+    st: Settings,
+    version: RouterVersion,
+    miss: str,
+    sink: TelemetrySink | None,
+    clock: Clock | None,
+) -> Runtime:
+    cfg, paths = st.cfg, st.paths
+    configure(cfg.runtime.telemetry.log_level)
+    reflex = ReflexProbe(cfg.tiers.t0, None, cfg.thresholds.planner.risk_to_t3)
+    models = NotWiredModels()
+    services = Services(
+        models=models,
+        verifier=ModelVerifier(models),
+        tier_estimator=None,
+        risk=NotWiredRiskAssessor(),
+        tool_predictor=NotWiredToolPredictor(),
+        prefetch_planner=QueryPrefetchPlanner(),
+        tools={},
+        vision_router=None,
+        ingestor=None,
+        reflex=reflex,
+        signals=_wired(cfg.runtime.wiring.signal_extractor, cfg, paths, t0=ReflexT0Probe(reflex)),
+        info=RunInfo(config_sha=st.config_sha, git_sha=st.git_sha, version=version),
+        t0_only_miss=miss,
+    )
+    return Runtime(
+        settings=st,
+        mode=RunMode.REPLAY,
+        orchestrator=Orchestrator(services),
+        sink=sink or JsonlSink(paths.output(cfg.runtime.telemetry.spans_path)),
+        clock=clock or SystemClock(),
+        replay=None,
+        http=None,
+        version=version,
+    )
 
 
 def make_context(
@@ -393,11 +441,21 @@ async def build_runtime(
     sink: TelemetrySink | None = None,
     clock: Clock | None = None,
     version: RouterVersion = RouterVersion.V1,
+    t0_only_miss: str | None = None,
 ) -> Runtime:
     """`version` v2 (D-036): Jev routes and verifies; live mode only, needs the Jev key
-    (ConfigError otherwise). v1 never reads the Jev files."""
+    (ConfigError otherwise). v1 never reads the Jev files.
+
+    `t0_only_miss` (D-047, the demo's replay): a REPLAY runtime that answers only T0
+    templates. It loads no router, no Jev and no SPROUT, turns the answer cache off, and a
+    T0 miss raises ReplayMiss(t0_only_miss). Either version is allowed: nothing past T0 runs.
+    """
     st = settings or load_settings()
     run_mode = mode or st.cfg.runtime.mode_default
+    if t0_only_miss is not None:
+        if run_mode is not RunMode.REPLAY:
+            raise ConfigError("a T0-only runtime is replay mode only")
+        return _t0_only_runtime(without_answer_cache(st), version, t0_only_miss, sink, clock)
     jev: JevSetup | None = None
     key = ""
     if version is RouterVersion.V2:

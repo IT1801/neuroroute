@@ -26,16 +26,16 @@ fall back to `.gitignore` and leave the router and replay data out of the upload
 | Content | Source | Size |
 |---|---|---|
 | Code, config, docs, UI source | tracked repo files | small |
+| Replay set: the 40 pilot prompts' recorded V1 and V2 runs (D-047) | tracked: `deploy/replay/pilot40.jsonl.gz`, from `bench/reporting/export_replay_set.py` | ~130 kB |
 | Trained router + ONNX encoder | `artifacts/heads/neutral/<router run>/` | ~171 MB |
-| Replay extract: the 300 benchmark prompts, 4 model columns | `training/data/export_replay_subset.py` → `deploy/replay/` | ~1 MB |
-| Example prompts for the query box | same script → `examples.json` | tiny |
 | Training run reports (Training tab) | `runs/*/report.json` → `deploy/runs/` | ~2 MB |
 
 The image also installs `tesseract-ocr` and `ffmpeg` (system packages) and
 `faster-whisper` (the `media` extra). It bakes in the Whisper `base` model.
 
-**Replay in the deployment** answers only the 300 extract prompts, greetings and cached
-questions. The query box shows clickable examples from the extract.
+**Replay in the deployment** (D-047) plays back the 40 pilot prompts' recorded runs, for V1
+and V2, and answers greetings at T0. Anything else is a `replay_miss` 422 asking for Live.
+The query box lists the 40 prompts (`GET /v1/replay/prompts`).
 
 ## Settings
 
@@ -100,7 +100,8 @@ docker run --rm -p 7860:7860 \
 
 Smoke test:
 1. Click the "Hello!" chip: the T0 template answers.
-2. Click a math example: replay, with the steps and the path highlighted.
+2. Click a math example: its recorded run plays back, with the steps, the benchmark score
+   and the path highlighted. Switch to V2 and run it again.
 3. Switch to Simulated and back.
 4. Open the Training tab.
 5. Pick Live and confirm the passcode prompt (a live query costs about a cent).
@@ -216,20 +217,20 @@ id to a `.trivyignore` file with a comment and an expiry date, and say so in the
 build-inputs bucket. The job then runs:
 
 1. `scripts/fetch_build_inputs.sh`: downloads the files git does not hold from
-   `gs://neuroroute-demo-build-inputs` (router, replay extract, run reports; ~174 MB).
-2. `scripts/stage_space.sh --from-inputs DIR`: stages from those files instead of the local
-   SPROUT cache.
+   `gs://neuroroute-demo-build-inputs` (router, run reports; ~173 MB).
+2. `scripts/stage_space.sh --from-inputs DIR`: stages from those files instead of local
+   ones.
 3. `scripts/deploy_cloudrun.sh`: Cloud Build + Cloud Run, as in section 4.
 4. `scripts/smoke_test.sh URL`: health, readiness, UI page, a replay greeting (T0), a
-   replay benchmark prompt, live refused without the passcode, request-id echo and the JSON
+   recorded prompt replayed in V1 and in V2, live refused without the passcode, request-id echo and the JSON
    error format. No paid calls. A failure marks the run red;
    the new revision is already serving by then, so fix forward or roll back (below).
 
-**When you change the router, the replay sample or the training runs**, CI cannot rebuild
+**When you change the router or the training runs**, CI cannot rebuild
 them. Upload them first, then push:
 
 ```bash
-make upload-inputs   # stages locally, rsyncs the 3 folders to the bucket
+make upload-inputs   # stages locally, rsyncs the 2 folders to the bucket
 ```
 
 **Rollback.** Cloud Run keeps old revisions:

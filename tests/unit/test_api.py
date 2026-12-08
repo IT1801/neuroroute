@@ -1,5 +1,6 @@
 """POST /v1/ask (D-027): one warm runtime per (mode, version), typed errors mapped to HTTP
-codes. Version v2 (Jev, D-036) is live-only and 503 without the Jev key."""
+codes. Version v2 (Jev, D-036) is 503 live without the Jev key. Replay (D-047) plays back
+the recorded pilot prompts and builds T0-only runtimes for everything else."""
 
 from __future__ import annotations
 
@@ -16,12 +17,17 @@ from neuroroute.core.clock import ManualClock
 from neuroroute.core.contracts.enums import RouterVersion, RunMode, Status
 from neuroroute.core.contracts.trace import Response
 from neuroroute.core.errors import ConfigError, ProviderError, ReplayMiss
+from neuroroute.core.sink import NullSink
 
 
 class FakeRuntime:
-    def __init__(self, mode: RunMode, version: RouterVersion = RouterVersion.V1) -> None:
+    def __init__(
+        self, mode: RunMode, version: RouterVersion = RouterVersion.V1, t0_only: str | None = None
+    ) -> None:
         self.mode = mode
         self.version = version
+        self.t0_only = t0_only
+        self.sink = NullSink()
         self.settings = SimpleNamespace(paths=SimpleNamespace(output=lambda p: f"/out/{p}"))
         self.cfg = SimpleNamespace(
             runtime=SimpleNamespace(telemetry=SimpleNamespace(spans_path="runs/live/spans.jsonl"))
@@ -66,8 +72,12 @@ class FakeRuntime:
 def built(monkeypatch: pytest.MonkeyPatch) -> list[FakeRuntime]:
     made: list[FakeRuntime] = []
 
-    async def fake_build(mode: RunMode, version: RouterVersion = RouterVersion.V1) -> FakeRuntime:
-        rt = FakeRuntime(mode, version)
+    async def fake_build(
+        mode: RunMode,
+        version: RouterVersion = RouterVersion.V1,
+        t0_only_miss: str | None = None,
+    ) -> FakeRuntime:
+        rt = FakeRuntime(mode, version, t0_only_miss)
         made.append(rt)
         return rt
 
@@ -97,7 +107,8 @@ def test_default_mode_is_replay(built: list[FakeRuntime]) -> None:
 def test_replay_miss_is_422_with_hint(built: list[FakeRuntime]) -> None:
     with TestClient(api.create_app(warm=False)) as c:
         r = c.post("/v1/ask", json={"text": "miss", "mode": "replay"})
-    assert r.status_code == 422 and "Switch to live" in r.json()["detail"]
+    assert r.status_code == 422 and "Switch to Live" in r.json()["detail"]
+    assert built[0].t0_only == "not in the replay set"  # replay runtimes stop after T0
 
 
 def test_empty_text_rejected(built: list[FakeRuntime]) -> None:
@@ -118,15 +129,45 @@ def test_version_defaults_to_v1_and_v2_gets_its_own_runtime(built: list[FakeRunt
     ]
 
 
-def test_v2_is_live_only(built: list[FakeRuntime]) -> None:
+RECORDED = "Who won the oscar over wolf of wall street?"
+
+
+def test_replay_plays_back_each_versions_recording(
+    built: list[FakeRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    played = api.play
+
+    async def instant(*args: Any) -> Any:
+        return await played(*args[:4], 0.0)  # time_scale 0: no real waiting
+
+    monkeypatch.setattr(api, "play", instant)
     with TestClient(api.create_app(warm=False)) as c:
-        r = c.post("/v1/ask", json={"text": "hi", "mode": "replay", "version": "v2"})
-    assert r.status_code == 400 and "live mode only" in r.json()["detail"]
-    assert built == []  # rejected before any runtime is built
+        out = {
+            v: c.post(
+                "/v1/ask",
+                json={"text": f"  {RECORDED} ", "version": v},
+                headers={"X-Request-ID": f"rq-{v}"},
+            ).json()
+            for v in ("v1", "v2")
+        }
+        prompts = c.get("/v1/replay/prompts").json()
+    for v, body in out.items():
+        assert body["response"]["version"] == v and body["response"]["mode"] == "replay"
+        assert body["response"]["request_id"] == f"rq-{v}"
+        assert body["grade"]["item_id"].startswith("nq") and body["grade"]["run_id"]
+    assert out["v1"]["grade"]["run_id"] != out["v2"]["grade"]["run_id"]  # V2 = strict run
+    assert len(prompts) == 40 and {p["source"] for p in prompts} == {
+        "gsm8k",
+        "arc_challenge",
+        "truthfulqa",
+        "nq_open",
+    }
 
 
 def test_v2_without_jev_key_is_503_and_v1_still_works(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def fake_build(mode: RunMode, version: RouterVersion = RouterVersion.V1) -> FakeRuntime:
+    async def fake_build(
+        mode: RunMode, version: RouterVersion = RouterVersion.V1, t0_only_miss: str | None = None
+    ) -> FakeRuntime:
         if version is RouterVersion.V2:
             raise ConfigError("V2 needs the Jev key: set one of ['JEV_API_KEY'] (env or .env)")
         return FakeRuntime(mode, version)
@@ -186,7 +227,9 @@ def test_ready_after_warm_up_and_health_always_ok(built: list[FakeRuntime]) -> N
 
 
 def test_ready_is_503_when_warm_up_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def broken(mode: RunMode, version: RouterVersion = RouterVersion.V1) -> FakeRuntime:
+    async def broken(
+        mode: RunMode, version: RouterVersion = RouterVersion.V1, t0_only_miss: str | None = None
+    ) -> FakeRuntime:
         raise ConfigError("router artifact not found")
 
     monkeypatch.setattr(api, "build_runtime", broken)

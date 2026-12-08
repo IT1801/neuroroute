@@ -33,13 +33,16 @@ to that estimate, run it, check the answer with an independent model, then stop 
 Open the [live demo](https://neuroroute-428225871058.asia-south1.run.app). The page shows
 the request pipeline as a graph, with a query bar at the bottom.
 
-1. **Click an example chip** or type a benchmark prompt. Replay mode is free: it answers
-   from model outputs stored in the SPROUT dataset. The card shows the answer, a "What
-   happened" list (risk, router odds, tier, check) and the path in the graph.
+1. **Pick one of the 40 benchmark prompts** (chips or the "All 40 prompts" list) and pick
+   V1 or V2. Replay mode is free: it plays back that prompt's recorded run from the
+   benchmark pilot, with its real answer, checks, latency and cost, and shows the
+   benchmark's score for the answer. The card also has a "What happened" list (risk,
+   router odds, tier, check) and the path in the graph. Greetings work too; anything else
+   needs Live.
 2. **Switch to Live** and enter the passcode to send any question through real models
    (about a cent per query, 10 per minute, 100 per day).
-3. **In Live, pick V1 or V2**: V1 is our trained router with an LLM verifier; V2 lets Jev
-   route and verify ([versions](#versions)).
+3. **V1 or V2**: V1 is our trained router with an LLM verifier; V2 lets Jev route and
+   verify ([versions](#versions)).
 4. **Training tab**: the router's training runs and their metrics.
 
 ### Locally

@@ -123,8 +123,12 @@ pipeline. Its answer card and History open just above it:
 2. The API runs the same runtime as the CLI and writes spans to `live.spans_path`.
 3. Submitting a query switches the view to Live, so the query's spans animate on the graph.
 
-**Modes:** Replay (free; answers only SPROUT prompts, greetings and cached questions) or
-Live (paid model calls). The default is `query.default_mode`.
+**Modes:** Replay (free) or Live (paid model calls). The default is `query.default_mode`.
+Replay (D-047) plays back one of the 40 pilot prompts' recorded runs, V1 or V2: the
+recording's spans arrive at their recorded times, so latency and cost are what the benchmark
+measured, and the card adds the benchmark's score against the reference answer. Greetings
+get the T0 template; anything else is refused with "not in the replay set". The query box
+shows a greeting chip, the first prompt of each dataset, and a list of all 40.
 
 **Result card:** answer, status, tier path, final model, cost, latency (marked when
 estimated), risk, escalations, the planner rule and its rationale, and the verifier's

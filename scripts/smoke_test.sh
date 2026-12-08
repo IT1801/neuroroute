@@ -32,9 +32,11 @@ ask() {
 ask -d '{"text":"Hello!","mode":"replay"}' | grep -q '"final_tier":"T0"' || fail "replay greeting"
 echo "ok: replay greeting (T0)"
 
-ask -d '{"text":"Evaluate $99\\times 99$ in your head.","mode":"replay"}' \
-  | grep -q '"steps":\[' || fail "replay benchmark prompt"
-echo "ok: replay benchmark prompt"
+for v in v1 v2; do
+  ask -d '{"text":"Who won the oscar over wolf of wall street?","mode":"replay","version":"'$v'"}' \
+    | grep -q '"grade":{' || fail "replay recorded prompt ($v)"
+  echo "ok: replay recorded prompt ($v)"
+done
 
 code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -X POST "$URL/v1/ask" \
   -H 'content-type: application/json' -d '{"text":"hi","mode":"live"}')

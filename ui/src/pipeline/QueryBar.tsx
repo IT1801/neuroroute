@@ -5,10 +5,38 @@ import { pipeline, usePipeline } from "./liveStore";
 
 // POST /v1/ask on the NeuroRoute API (src/neuroroute/api/app.py), proxied by the dev
 // server (config/base/dag_ui.yaml `query.api_url`). User decision 2026-12-06 (D-027).
+// Replay (D-047) plays back the 40 recorded pilot prompts, V1 or V2, plus greetings.
 
 type Mode = "replay" | "live";
-// D-036: v1 = trained router + LLM check; v2 = Jev routes and checks (live only).
+// D-036: v1 = trained router + LLM check; v2 = Jev routes and checks.
 type Version = RouterVersion;
+
+const VERSION_DOES: Record<Version, string> = {
+  v1: "V1 · Trained router + LLM check",
+  v2: "V2 · Jev routes and checks",
+};
+const SOURCE_NAME: Record<string, string> = {
+  gsm8k: "GSM8K (math)",
+  arc_challenge: "ARC-Challenge (science)",
+  truthfulqa: "TruthfulQA",
+  nq_open: "Natural Questions",
+};
+
+interface ReplayPrompt {
+  text: string;
+  source: string;
+  item_id: string;
+}
+
+interface Grade {
+  item_id: string;
+  source: string;
+  grading: string;
+  golden_answer: string;
+  score: number;
+  pass_threshold: number;
+  run_id: string;
+}
 
 interface AskResult {
   response: {
@@ -31,6 +59,8 @@ interface AskResult {
   tier_choice: { tier: string; rule: number; rationale: string; prefetch: string[] } | null;
   risk: string | null;
   steps: { label: string; text: string; detail: string | null; tone: "ok" | "info" | "warn" | "bad" }[];
+  // D-047: the benchmark's grade of a replayed recording.
+  grade?: Grade | null;
 }
 
 interface Entry {
@@ -54,15 +84,27 @@ export function QueryBar() {
   const [history, setHistory] = useState<Entry[]>([]);
   const [shown, setShown] = useState<number | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [recorded, setRecorded] = useState<ReplayPrompt[]>([]);
   const activeMode: Mode = mode ?? cfg?.default_mode ?? "replay";
   // Live needs a passcode on the deployed app (D-028); kept for this browser tab only.
   const [passcode, setPasscode] = useState(() => sessionStorage.getItem("nr.livePass") ?? "");
   const needPass = activeMode === "live" && !!s.hello?.live_requires_passcode;
-  // V2 calls Jev for real, so it is live-only (user decision 2026-12-07).
-  const activeVersion: Version = activeMode === "live" ? version : "v1";
+  // Replay has a recording of both versions (D-047), so V2 works in either mode.
+  const activeVersion: Version = version;
   const entry = history.find((e) => e.id === shown);
   // The graph labels its Estimator / Verifier by this choice when no request is focused (D-046).
   useEffect(() => pipeline.setQueryVersion(activeVersion), [activeVersion]);
+  useEffect(() => {
+    fetch("/v1/replay/prompts")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((p: ReplayPrompt[]) => setRecorded(p))
+      .catch(() => setRecorded([]));
+  }, []);
+  const bySource = recorded.reduce<Record<string, ReplayPrompt[]>>((acc, p) => {
+    (acc[p.source] ??= []).push(p);
+    return acc;
+  }, {});
+  const firstOfEach = Object.values(bySource).map((ps) => ps[0].text);
 
   // Showing an entry also focuses its request in the graph (path highlight, D-027).
   function show(e: Entry) {
@@ -121,14 +163,33 @@ export function QueryBar() {
 
         {entry && <ResultCard entry={entry} onClose={() => setShown(null)} />}
 
-        {activeMode === "replay" && !entry && (s.hello?.examples.length ?? 0) > 0 && (
+        {activeMode === "replay" && !entry && (
           <div className="qb-examples">
             <span className="qb-ex-label">Try (free):</span>
-            {s.hello!.examples.map((ex) => (
+            {[...(s.hello?.examples ?? []), ...firstOfEach].map((ex) => (
               <button key={ex} className="qb-chip" title={ex} onClick={() => setText(ex)}>
-                {ex.length > 60 ? `${ex.slice(0, 57)}…` : ex}
+                {ex.length > 34 ? `${ex.slice(0, 32)}…` : ex}
               </button>
             ))}
+            {recorded.length > 0 && (
+              <select
+                className="qb-picker"
+                aria-label="Recorded prompts"
+                value=""
+                onChange={(ev) => ev.target.value && setText(ev.target.value)}
+              >
+                <option value="">All {recorded.length} prompts…</option>
+                {Object.entries(bySource).map(([src, ps]) => (
+                  <optgroup key={src} label={SOURCE_NAME[src] ?? src}>
+                    {ps.map((p) => (
+                      <option key={p.item_id} value={p.text} title={p.text}>
+                        {p.text.length > 90 ? `${p.text.slice(0, 87)}…` : p.text}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            )}
           </div>
         )}
 
@@ -143,7 +204,11 @@ export function QueryBar() {
           <input
             className="qb-input"
             value={text}
-            placeholder={activeMode === "replay" ? "Ask a question (replay: SPROUT prompts, greetings, cached)" : "Ask anything (live: paid model calls)"}
+            placeholder={
+              activeMode === "replay"
+                ? "Replay: pick one of the 40 recorded prompts, or say hello"
+                : "Ask anything (live: paid model calls)"
+            }
             onChange={(ev) => setText(ev.target.value)}
             onKeyDown={(ev) => ev.key === "Enter" && run()}
             disabled={busy}
@@ -164,13 +229,10 @@ export function QueryBar() {
                 aria-checked={activeVersion === v}
                 className={activeVersion === v ? "on" : ""}
                 onClick={() => setVersion(v)}
-                disabled={v === "v2" && activeMode !== "live"}
                 title={
-                  v === "v2" && activeMode !== "live"
-                    ? "V2 · Jev runs in live mode only"
-                    : v === "v1"
-                      ? "Our trained router picks the tier; an LLM from another family checks the answer"
-                      : "Jev picks the tier and checks the answer"
+                  v === "v1"
+                    ? "Our trained router picks the tier; an LLM from another family checks the answer"
+                    : "Jev picks the tier and checks the answer"
                 }
               >
                 {VERSION_NAME[v]}
@@ -226,12 +288,10 @@ function ResultCard({ entry, onClose }: { entry: Entry; onClose: () => void }) {
             Answer
             <span className={`qb-status ${r.status}`}>{r.status.replace("_", " ")}</span>
             <span className="qb-mode">
-              {r.mode === "replay" ? "REPLAY · stored answers, estimated latency" : "LIVE"} ·{" "}
-              {(r.version ?? entry.version) === "v2"
-                ? "V2 · Jev routes and checks"
-                : r.mode === "replay"
-                  ? "V1 · Trained router"
-                  : "V1 · Trained router + LLM check"}
+              {r.mode === "replay" ? (entry.result!.grade ? "REPLAY · recorded benchmark run" : "REPLAY") : "LIVE"} ·{" "}
+              {r.tier_path.length === 1 && r.tier_path[0] === "T0"
+                ? "T0 · instant reply, no model call"
+                : VERSION_DOES[r.version ?? entry.version]}
             </span>
           </div>
           {r.alert && (
@@ -240,6 +300,7 @@ function ResultCard({ entry, onClose }: { entry: Entry; onClose: () => void }) {
             </div>
           )}
           <div className="qb-answer">{r.text || <i>(empty answer)</i>}</div>
+          {entry.result!.grade && <GradeLine g={entry.result!.grade} />}
           <div className="qb-summary">
             <span>
               {r.tier_path.map((t, i) => (
@@ -272,6 +333,20 @@ function ResultCard({ entry, onClose }: { entry: Entry; onClose: () => void }) {
           </ol>
         </div>
       </div>
+    </div>
+  );
+}
+
+function GradeLine({ g }: { g: Grade }) {
+  const pass = g.score >= g.pass_threshold;
+  const how = g.grading === "judge" ? "judged against" : "checked against";
+  return (
+    <div
+      className={`qb-grade ${pass ? "pass" : "fail"}`}
+      title={`${g.item_id} · ${g.run_id} · pass at score ≥ ${g.pass_threshold}`}
+    >
+      Benchmark score <b>{g.score.toFixed(2)}</b> of 1 ({pass ? "pass" : "fail"}), {how} the
+      reference answer: <q>{g.golden_answer}</q>
     </div>
   );
 }

@@ -21,9 +21,8 @@ query:
   api_url: http://127.0.0.1:8000
   default_mode: replay    # replay | live
   history_max: 20
-  # Clickable replay examples (D-028), from training/data/export_replay_subset.py. Optional:
-  # missing file = no chips. `greeting` is added first (the T0 template path, always free).
-  examples_path: deploy/replay/examples.json
+  # Replay chip for the T0 template path (always free). The 40 recorded prompts come from
+  # GET /v1/replay/prompts (D-047).
   greeting: "Hello!"
 
 training:
