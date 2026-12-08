@@ -1330,6 +1330,45 @@ in replay).
 
 ---
 
+## D-048 — V3 (future work): a home-grown Jev-like judgment model
+
+**Status:** planned, not started (user decision 2026-12-08).
+
+V3 would replace Jev with our own model of the same kind (D-002: a judgment model that
+returns typed answers with probabilities, not an encoder), trained from scratch and run
+inside NeuroRoute, answering the routing and checking questions in one local call.
+
+- **Why:** V2 depends on an outside service, and every request pays Jev's network calls
+  (pilot p50: routing 507 ms, checking 368 ms). V3 would remove the dependency.
+- **Goal, not a measurement:** route and check locally in tens of milliseconds, as V1's
+  router already does (~30 ms).
+- **Blocked on:** far more labelled training data and GPU time than the project has.
+- The README lists V3 in the Versions table as future work.
+
+---
+
+## D-049 — README results: pilot only, plus a labelled 300-prompt projection
+
+**Status:** accepted 2026-12-08 (user decisions: remove the 167-prompt SPROUT results;
+reword the GPT-4o latency footnote; add a 300-prompt projection, clearly labelled, instead
+of running the 260 unrun prompts).
+
+- **Removed:** the D-032 167-prompt table. It was SPROUT, not the public set the pilot
+  uses. The numbers stay in D-032.
+- **Footnote:** all 40 prompts were answered and scored for every policy; only GPT-4o's
+  latency is invalid (28 answers reused from the slow-network run).
+- **Projection** (`bench/reporting/project_n.py`): pilot point estimates with interval
+  widths at n = 300, from a paired bootstrap that draws 75 prompts per dataset from that
+  dataset's 10 pilot prompts. Projected: GPT-4o 0.863 [0.841, 0.884]; V1 0.888 [0.867,
+  0.909], vs GPT-4o +0.026 [+0.013, +0.038] (+0.0255); V2 strict 0.823 [0.792, 0.851], vs GPT-4o
+  −0.039 [−0.060, −0.021]. These intervals are too narrow (10 prompts per dataset cannot
+  represent 75), and V2's cutoff was tuned on the pilot. **Not results**, and never to be
+  cited as results.
+- **Cost to run the other 260:** about $0.90 at the pilot's billed cost per prompt
+  (GPT-4o $0.31, V1 $0.38, V2 strict $0.22, judging included).
+
+---
+
 # Open questions
 
 Each needs an owner and a date. Blockers are marked.

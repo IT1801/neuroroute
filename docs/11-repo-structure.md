@@ -185,7 +185,7 @@ neuroRoute/
 │   ├── runners/                     run (entry point: python -m bench.runners.run), pipeline
 │   │                                (seam to src/), live (OpenRouter client), judge,
 │   │                                eval_detectors
-│   ├── reporting/                   metrics, report (tables), charts, spotcheck,
+│   ├── reporting/                   metrics, report (tables), charts, spotcheck, project_n,
 │   │                                export_replay_set (the demo replay set, D-047)
 │   ├── baselines/                   always, direct, random_router
 │   ├── scoring/                     exact.py (GSM8K numbers, ARC letters)

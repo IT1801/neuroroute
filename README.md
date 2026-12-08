@@ -173,7 +173,16 @@ shared.
 |---|---|---|---|
 | **V0** | Rules + nearest hand-written examples | — | Used for risk and tool detection only |
 | **V1** | Our router: sentence encoder + LightGBM heads trained on SPROUT outcomes (~30 ms) | LLM from a different family | **Default**, in the demo and the benchmark |
-| **V2** | [Jev](https://openrouter.ai/~typesafe/jev-latest) (TypeSafe System One): six routing questions in one call, with our models' profiles and prices | Jev: correct, complete, safe in one call | Optional per request, live only ([D-036](docs/10-decisions.md)) |
+| **V2** | [Jev](https://openrouter.ai/~typesafe/jev-latest) (TypeSafe System One): six routing questions in one call, with our models' profiles and prices | Jev: correct, complete, safe in one call | Optional per request: live, or replay of its recorded pilot runs ([D-036](docs/10-decisions.md), [D-047](docs/10-decisions.md)) |
+| **V3** · *future work* | Our own Jev-like judgment model, trained from scratch: one call answers the routing questions as typed values with probabilities | The same model checks the answer | Planned, not started ([D-048](docs/10-decisions.md)) |
+
+**V3 is future work.** V2 depends on an outside service: every request makes Jev calls
+over the network (in the pilot, routing p50 507 ms and checking p50 368 ms per call). V3
+would replace Jev with a home-grown model of the same kind, trained from scratch, that
+runs inside NeuroRoute. That would remove the Jev dependency. It is not started:
+training such a model needs far more labelled data and GPU time than this project has.
+The goal, not a measurement, is to route and check locally in tens of milliseconds, as
+V1's router already does (~30 ms).
 
 ## Results
 
@@ -189,8 +198,9 @@ Haiku against the gold answers. Cost is as billed.
 | V2, lenient verifier | 0.742 [0.610, 0.861] | −0.121 [−0.210, −0.045] | 0.39× | 4.2 s / 8.0 s |
 | **V2**, stricter verifier ([D-038](docs/10-decisions.md)) | **0.823** [0.710, 0.916] | −0.039 [−0.100, +0.003] | **0.67×** | 4.4 s / 10.7 s |
 
-\* 28 of GPT-4o's answers were reused from a run during a network slowdown and keep its slow
-timings.
+\* All 40 prompts were answered and scored for every policy. Only GPT-4o's latency is not
+valid: 28 of its 40 answers were reused from an earlier run made during a network slowdown,
+and they keep that run's slow timings. Its quality and cost are unaffected.
 
 - **V1** matched GPT-4o's quality but cost more than it on this set: the verifier, tool
   rounds and routing 62 % of prompts to GPT-4o add up.
@@ -200,17 +210,32 @@ timings.
   these same prompts. The fair comparison is the other 260 prompts of the frozen set, not
   yet run.
 
-The largest earlier live test, 200 SPROUT prompts not used for tuning
-([D-032](docs/10-decisions.md)):
+**So the claim is not proven yet:** on these 40 prompts V1 matches GPT-4o's quality but
+costs more, and V2 is cheaper but scores lower. Every run, re-tune and diagnosis is
+recorded in the [decision log](docs/10-decisions.md) (D-025, D-026, D-032, D-035 to D-038).
 
-| 167 prompts scored | Quality | vs always-GPT-4o [95 % CI] | Cost vs GPT-4o | p50 / p95 latency |
-|---|---|---|---|---|
-| Always GPT-4o | 0.739 | — | 1.00× | 2.8 s / 6.4 s |
-| V1 | 0.712 | −0.027 [−0.070, +0.018] | 0.94× | 4.9 s / 10.6 s |
+### Projection for the full 300-prompt set (not run, not a result)
 
-**So the claim is not met yet:** V1's quality is close to GPT-4o's, but the cost saving is
-small or absent and latency is worse. Every run, re-tune and diagnosis is recorded in the
-[decision log](docs/10-decisions.md) (D-025, D-026, D-032, D-035 to D-038).
+The frozen set has 300 prompts, 75 per dataset; the pilot ran 40 of them. The other 260
+have not been run. The table below is a **projection**: it keeps the pilot's point
+estimates and shows how wide the 95 % intervals would be at 300 prompts **if** the unrun
+prompts behaved like the pilot's 10 per dataset. Method: paired bootstrap, each resample
+drawing 75 prompts per dataset from that dataset's measured pilot prompts
+(`bench/reporting/project_n.py`, the benchmark's 2,000 resamples and seed).
+
+| Projected, n = 300 | Quality [projected 95 % CI] | vs always-GPT-4o [projected 95 % CI] |
+|---|---|---|
+| Always GPT-4o | 0.863 [0.841, 0.884] | — |
+| V1 | 0.888 [0.867, 0.909] | +0.026 [+0.013, +0.038] |
+| V2, stricter verifier | 0.823 [0.792, 0.851] | −0.039 [−0.060, −0.021] |
+
+- **What it says:** at 300 prompts the intervals would be about ±0.02–0.03 instead of
+  ±0.08–0.10, narrow enough to separate the policies, *if* the pilot's results held.
+- **What it cannot say:** whether they hold. Ten prompts per dataset cannot represent the
+  other 65, so these intervals are too narrow, and V2's verifier cutoff was tuned on the
+  pilot prompts, which flatters V2. Only the real run can confirm or overturn the pilot.
+- **Cost to run the other 260 prompts:** about **$0.90** at the pilot's billed cost per
+  prompt (GPT-4o $0.31, V1 $0.38, V2 $0.22, judging included). Not yet run.
 
 ## Docs
 
