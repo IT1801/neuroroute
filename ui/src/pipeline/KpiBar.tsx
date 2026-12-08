@@ -40,7 +40,7 @@ export function KpiBar() {
       <Kpi label="E2E p95">
         <AnimatedNumber value={s.e2e.pct(95)} format={fmtMs} />
       </Kpi>
-      <Kpi label="Avg $ / req" hint="includes discarded speculative work">
+      <Kpi label="Avg $ / req" hint="every paid call, including attempts that escalated">
         <AnimatedNumber value={s.finished ? s.finishedUsd / s.finished : null} format={fmtUsd} />
       </Kpi>
       <Kpi label="Total $">

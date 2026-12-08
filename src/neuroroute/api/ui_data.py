@@ -229,9 +229,7 @@ def _classify_run(run_id: str, r: dict[str, Any]) -> str | None:
     return None
 
 
-def _metrics(
-    script: str, r: dict[str, Any], jev_price: float
-) -> tuple[list[dict[str, Any]], float]:
+def _metrics(script: str, r: dict[str, Any]) -> tuple[list[dict[str, Any]], float]:
     m: list[dict[str, Any]] = []
     usd = 0.0
 
@@ -269,12 +267,14 @@ def _metrics(
         push("AUC small", _get(best, "heads", "small_suffices", "auc"), "auc")
         push("router p95", _get(best, "latency", "router_total", "p95_ms"), "ms")
     elif script == "jev_eval":
+        # D-030 / D-033: these runs used local stand-ins (laya, startlux), never the Jev API.
+        # Nothing was billed (usd stays 0) and the latencies are the stand-ins', not Jev's.
         stats = [x for x in (r.get("jev_call_stats") or {}).values() if isinstance(x, dict)]
-        tokens = sum(x.get("input_tokens", 0) or 0 for x in stats)
-        usd = tokens * jev_price / 1e6
         push("calls", sum(x.get("calls", 0) or 0 for x in stats), "int")
-        push("Jev p50 max", max([x.get("latency_p50_ms", 0) or 0 for x in stats], default=0), "ms")
-        push("Jev p95 max", max([x.get("latency_p95_ms", 0) or 0 for x in stats], default=0), "ms")
+        p50 = max([x.get("latency_p50_ms", 0) or 0 for x in stats], default=0)
+        p95 = max([x.get("latency_p95_ms", 0) or 0 for x in stats], default=0)
+        push("stand-in p50 max", p50, "ms")
+        push("stand-in p95 max", p95, "ms")
         push("ours AUC", _get(r, "systems", "ours", "heads", "small_suffices", "auc"), "auc")
     elif script == "live_check":
         push("billed", r.get("total_usd"), "usd")
@@ -323,7 +323,7 @@ def scan_training(
                 continue  # mid-write; next poll
             if not isinstance(r, dict) or not (script := _classify_run(d.name, r)):
                 continue
-            metrics, usd = _metrics(script, r, tcfg["jev_price_in_per_mtok"])
+            metrics, usd = _metrics(script, r)
             runs.append(
                 {
                     "run_id": d.name,

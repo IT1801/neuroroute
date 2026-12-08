@@ -24,7 +24,6 @@ export interface SpanMeta {
   tool?: string;
   /** Verifier spans: the verifier model id (models.yaml role `verifier`). */
   verifier_model?: string;
-  speculative?: boolean;
   discarded?: boolean;
   decision?: "terminate" | "escalate" | "abstain";
   confidence?: number;

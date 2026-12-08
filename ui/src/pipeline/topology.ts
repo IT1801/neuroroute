@@ -32,20 +32,27 @@ export const NODES: PNodeDef[] = [
   // detection, fetch, OCR, video keyframes and speech-to-text. Vision answers come from the
   // same gpt-4o-mini / gpt-4o models, so they show on the Medium / Large nodes.
   { id: "media", label: "Media", stage: "1b", group: "stage", x: 240, y: -260, blurb: "image · audio · video → text" },
-  { id: "signals", label: "Signals", stage: "2", group: "stage", x: 480, y: 0, blurb: "length · risk · cache probe" },
-  { id: "cache", label: "Reflex cache", stage: "T0", group: "tier0", tier: "T0", x: 740, y: 230, blurb: "cache / template hit" },
-  { id: "estimator", label: "Estimator", stage: "3", group: "judge", x: 740, y: 0, blurb: "difficulty · risk · tools" },
-  { id: "planner", label: "Planner", stage: "4", group: "stage", x: 1000, y: 0, blurb: "tier → plan DAG + budget" },
-  { id: "small", label: "Small model", stage: "T1", group: "model", role: "small", tier: "T1", x: 1290, y: -210, blurb: "direct answer" },
-  { id: "tools", label: "Tools", stage: "5", group: "tools", x: 1290, y: 170, blurb: "parallel prefetch" },
-  { id: "medium", label: "Medium model", stage: "T2", group: "model", role: "medium", tier: "T2", x: 1580, y: 60, blurb: "tool-augmented" },
-  { id: "large", label: "Large model", stage: "T3", group: "model", role: "large", tier: "T3", x: 1580, y: 300, blurb: "deliberate" },
+  // Order and edges follow pipeline/orchestrator.py: ingest -> signals -> T0 cache probe ->
+  // estimator -> planner -> [tools] -> model -> verifier -> confidence -> escalation.
+  // Signals are recorded in the trace only; they do not route (orchestrator `_signals`).
+  { id: "signals", label: "Signals", stage: "2", group: "stage", x: 480, y: 0, blurb: "length · language · trace only" },
+  // Every request is probed; a hit answers at T0, a miss goes on to the estimator.
+  { id: "cache", label: "Reflex cache", stage: "T0", group: "tier0", tier: "T0", x: 740, y: 0, blurb: "template / verified-answer hit" },
+  // Subtitle comes from dag_ui.yaml simulator.estimator.label (PipelineNode).
+  { id: "estimator", label: "Estimator", stage: "3", group: "judge", x: 1000, y: 0, blurb: "difficulty · risk · tools" },
+  { id: "planner", label: "Planner", stage: "4", group: "stage", x: 1260, y: 0, blurb: "tier → plan DAG + budget" },
+  { id: "small", label: "Small model", stage: "T1", group: "model", role: "small", tier: "T1", x: 1550, y: -210, blurb: "direct answer, no tools" },
+  { id: "tools", label: "Tools", stage: "5", group: "tools", x: 1550, y: 170, blurb: "prefetch · model tool calls" },
+  { id: "medium", label: "Medium model", stage: "T2", group: "model", role: "medium", tier: "T2", x: 1840, y: 60, blurb: "tools ≤ 1 round" },
+  { id: "large", label: "Large model", stage: "T3", group: "model", role: "large", tier: "T3", x: 1840, y: 300, blurb: "tools ≤ 2 rounds" },
   // No fixed role: the verifier model depends on the draft's family (simulator.verifier_for).
-  { id: "verifier", label: "Verifier", stage: "all", group: "model", x: 1850, y: -160, blurb: "other family than the draft (D-008)" },
-  { id: "confidence", label: "Confidence", stage: "6", group: "judge", x: 2120, y: 0, blurb: "fuse signals vs threshold" },
-  { id: "escalation", label: "Escalation", stage: "7", group: "judge", x: 2380, y: 0, blurb: "stop · escalate · abstain" },
-  { id: "response", label: "Response", stage: "exit", group: "exit", x: 2650, y: -120, blurb: "answer + trace" },
-  { id: "abstain", label: "Abstain", stage: "exit", group: "exit", x: 2650, y: 140, blurb: "not confident enough" },
+  // V1: an LLM from another family (D-008); V2: Jev (D-036). Every draft is verified.
+  { id: "verifier", label: "Verifier", stage: "all", group: "model", x: 2110, y: -160, blurb: "other family (V1) · Jev (V2)" },
+  { id: "confidence", label: "Confidence", stage: "6", group: "judge", x: 2380, y: 0, blurb: "verifier verdict → pass / fail" },
+  { id: "escalation", label: "Escalation", stage: "7", group: "judge", x: 2640, y: 0, blurb: "stop · escalate · abstain" },
+  // D-032: a FAIL at T3 still returns the answer, flagged unverified; abstain = no answer at all.
+  { id: "response", label: "Response", stage: "exit", group: "exit", x: 2910, y: -120, blurb: "answer (verified or flagged)" },
+  { id: "abstain", label: "Abstain", stage: "exit", group: "exit", x: 2910, y: 140, blurb: "no answer at all" },
 ];
 
 const e = (from: string, to: string, variant: EdgeVariant = "main", lane?: number): PEdgeDef => ({
@@ -62,22 +69,23 @@ export const EDGES: PEdgeDef[] = [
   e("ingest", "media"),
   e("media", "signals"),
   e("signals", "cache"),
-  e("signals", "estimator"),
-  e("signals", "small", "spec"),
+  // T0 miss: the estimator runs after the cache probe (orchestrator: estimator from "cache").
+  e("cache", "estimator"),
   e("estimator", "planner"),
   e("planner", "small"),
   e("planner", "tools"),
   e("planner", "medium"),
   e("planner", "large"),
+  // tools -> model: prefetched results feed the first turn, and a tool-call round returns.
   e("tools", "medium"),
   e("tools", "large"),
-  // The verifier runs at every tier (different family, D-008).
+  // The model's own tool calls (executor `_reactive`, T2 / T3 only; T1 gets no tools).
+  e("medium", "tools", "call", 450),
+  e("large", "tools", "call", 480),
+  // Every draft is verified (the planner always adds the verify node), then scored.
   e("small", "verifier"),
   e("medium", "verifier"),
   e("large", "verifier"),
-  // Direct paths stay for drafts a plan does not verify (e.g. real spans without a verifier).
-  e("small", "confidence"),
-  e("medium", "confidence"),
   e("verifier", "confidence"),
   e("confidence", "escalation"),
   e("escalation", "response", "exit"),
@@ -147,14 +155,15 @@ function rawFromForSpan(s: Span, node: string, seen: ReqSeen): string[] {
       return [seen.nodes.has("modality") ? "modality" : "ingest"];
     }
     case "cache":
-    case "estimator":
       return ["signals"];
+    case "estimator":
+      return ["cache"];
     case "planner":
       return [s.attempt > 0 ? "escalation" : "estimator"];
     case "tools":
       return ["planner"];
     case "small":
-      return [seen.nodes.has("planner") ? "planner" : "signals"];
+      return ["planner"];
     case "medium":
     case "large":
     case "vision_medium":
@@ -163,8 +172,7 @@ function rawFromForSpan(s: Span, node: string, seen: ReqSeen): string[] {
     case "verifier":
       return [MODEL_NODES.find((m) => inAttempt.has(m)) ?? (s.tier ? (TIER_ROLE[s.tier] ?? "large") : "large")];
     case "confidence":
-      if (inAttempt.has("verifier")) return ["verifier"];
-      return [MODEL_NODES.find((m) => inAttempt.has(m)) ?? (s.tier ? (TIER_ROLE[s.tier] ?? "small") : "small")];
+      return ["verifier"];
     case "escalation":
       return ["confidence"];
     default:

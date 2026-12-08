@@ -41,7 +41,6 @@ export interface SimConfig {
   /** Tier -> graph node the vision answer is drawn on (tiers.yaml vision_graph_node). */
   vision_node: Record<Exclude<Tier, "T0">, string>;
   verifier_tiers: Tier[];
-  speculative_share: number;
   estimator: Dist & { name: string; label: string; measured_from?: string; usd: number };
   stages: Record<
     | "ingest"
@@ -59,6 +58,8 @@ export interface SimConfig {
   tools: Record<string, Dist & { weight: number }>;
   tool_use: Partial<Record<Tier, number>>;
   max_tools: number;
+  /** Share of T2/T3 model turns that make one tool-call round themselves. */
+  reactive_tool_share: number;
   models: Record<string, { ttft_p50_ms: number; ttft_p95_ms: number; tokens_per_s: number }>;
   /** Generator graph node -> the verifier role that checks it (D-008: a different family). */
   verifier_for: Record<string, string>;
