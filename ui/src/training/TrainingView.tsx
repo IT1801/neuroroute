@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "motion/react";
 import { Background, Controls, ReactFlow } from "@xyflow/react";
 import { AnimatedEdge, type AnimEdgeType } from "../shared/AnimatedEdge";
 import { AutoFit } from "../shared/AutoFit";

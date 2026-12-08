@@ -222,4 +222,4 @@ Start with **[context.md](context.md)**, one page that orients you.
 ## Stack
 
 Python 3.11+ · pydantic v2 · FastAPI · httpx · LightGBM · ONNX Runtime · OpenRouter ·
-TypeSafe Jev · React 18 + React Flow + Vite · Docker · Google Cloud Run · pytest · ruff · mypy
+TypeSafe Jev · React 19 + React Flow + Vite · Docker · Google Cloud Run · pytest · ruff · mypy

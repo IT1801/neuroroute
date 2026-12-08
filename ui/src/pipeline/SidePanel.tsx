@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion } from "motion/react";
 import { clock, useClockSettings } from "../shared/clock";
 import { fmtInt, fmtMs, fmtPct, fmtUsd } from "../shared/stats";
 import type { Tier } from "../shared/types";

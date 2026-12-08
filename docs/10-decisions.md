@@ -1230,6 +1230,27 @@ without private data on PRs; patch the base image in the Dockerfile).
   framer-motion together, tested), and Python/Node version changes as their own decisions
   (`.python-version`, `uv.lock`, Dockerfile tags, CI together).
 
+## D-044 — UI on React 19, vite 8, plugin-react 6, `motion` 15; React Flow stays on 12
+
+**Status:** accepted 2026-12-08 (user decisions: the planned set only, `@xyflow/react` 13
+separately later; switch `framer-motion` to its new name `motion`; verify with build and
+before/after screenshots; deliver as a PR).
+
+- **Versions:** react / react-dom 19.3.1 (+ types 19.3), vite 8.4.1, @vitejs/plugin-react
+  6.3.1, `motion` 15.0.1 replacing `framer-motion` (imports now `motion/react`, same API).
+  vite 8 needs Node ^20.19 or ≥22.12; CI and the Dockerfile use Node 20.x latest.
+- **Regression found and fixed:** after the upgrade the whole pipeline graph went blank as
+  soon as a request was focused. `PipelineView`'s `onNodesChange` kept only position and
+  selection changes and dropped React Flow's `dimensions` changes; `shownNodes` copies
+  every node when a request is focused, so the copies had no `measured` size, and React
+  Flow 12 renders unmeasured nodes with `visibility: hidden` and does not re-measure (the
+  DOM did not change). It worked under React 18 by timing. The handler now stores
+  `measured`. Checked headless, 3 runs per build: old build drawn, upgraded build blank,
+  upgraded + fix drawn and identical to the old build.
+- **Found, not fixed here:** in the source switch's **Auto** mode the UI opens the live
+  stream only after a query is sent; a replay answer takes ~3 ms, so its spans are often
+  missed (Requests stays 0). Same in the React 18 build. Selecting **Live** first avoids it.
+
 ---
 
 # Open questions

@@ -109,13 +109,18 @@ export function PipelineView() {
             edgeTypes={edgeTypes}
             onNodesChange={(changes) =>
               setNodes((ns) => {
-                // Only positions and selection change; apply them in place.
+                // Only positions, selection and measured sizes change; apply them in place.
+                // `measured` must be kept: shownNodes copies every node when a request is
+                // focused, and React Flow 12 hides a node whose copy has no measured size
+                // (it does not re-measure, the DOM did not change). Dropping it blanked the
+                // whole graph under React 19.
                 const next = [...ns];
                 for (const c of changes) {
                   const i = next.findIndex((n) => "id" in c && n.id === c.id);
                   if (i < 0) continue;
                   if (c.type === "position" && c.position) next[i] = { ...next[i], position: c.position };
                   if (c.type === "select") next[i] = { ...next[i], selected: c.selected };
+                  if (c.type === "dimensions" && c.dimensions) next[i] = { ...next[i], measured: c.dimensions };
                 }
                 return next;
               })

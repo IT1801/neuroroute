@@ -1,6 +1,6 @@
 // A number that counts smoothly to each new value.
 import { useEffect, useRef } from "react";
-import { animate } from "framer-motion";
+import { animate } from "motion/react";
 
 export function AnimatedNumber({ value, format }: { value: number | null; format: (v: number) => string }) {
   const ref = useRef<HTMLSpanElement>(null);
