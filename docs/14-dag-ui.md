@@ -91,6 +91,9 @@ tool to finish.
 
 ## Tab 2: Training
 
+**Hidden since D-051.** The app shows only the Request pipeline; the code below
+(`ui/src/training/`, `/api/stream/training`) is kept but not reachable from the UI.
+
 Nodes follow `training/*.py`: SPROUT → prepare_sprout → clean → embed / features / knn
 (nearest-neighbour outcome features, D-022) → tune_lgbm, tune_seeds → train_tier,
 train_lgbm → artifacts, onnx_router → Estimator V1 · Trained router, plus jev_eval and live_check.

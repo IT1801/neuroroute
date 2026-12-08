@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ReactFlowProvider } from "@xyflow/react";
 import { pipeline, usePipeline } from "./pipeline/liveStore";
 import { PipelineView } from "./pipeline/PipelineView";
-import { TrainingView } from "./training/TrainingView";
 
-type Tab = "pipeline" | "training";
+// D-051: the Training view (ui/src/training/) is no longer shown; the app is the pipeline view.
 type Theme = "system" | "light" | "dark";
 
 function readStored<T extends string>(key: string, fallback: T): T {
@@ -59,12 +58,7 @@ function SourceSwitch() {
 }
 
 export function App() {
-  const [tab, setTab] = useState<Tab>(() => readStored<Tab>("nr.tab", "pipeline"));
   const [theme, setTheme] = useState<Theme>(() => readStored<Theme>("nr.theme", "dark"));
-
-  useEffect(() => {
-    writeStored("nr.tab", tab);
-  }, [tab]);
 
   useEffect(() => {
     writeStored("nr.theme", theme);
@@ -72,7 +66,6 @@ export function App() {
     else document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  const openPipeline = useCallback(() => setTab("pipeline"), []);
   const s = usePipeline();
 
   return (
@@ -83,17 +76,9 @@ export function App() {
           NeuroRoute
           <span className="brand-sub">compute-path DAG</span>
         </div>
-        <nav className="tabs main-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "pipeline"} className={tab === "pipeline" ? "on" : ""} onClick={() => setTab("pipeline")}>
-            Request pipeline
-          </button>
-          <button role="tab" aria-selected={tab === "training"} className={tab === "training" ? "on" : ""} onClick={() => setTab("training")}>
-            Training
-          </button>
-        </nav>
         <div className="topbar-right">
-          {tab === "pipeline" && <SourceSwitch />}
-          {tab === "pipeline" && <SourceBadge />}
+          <SourceSwitch />
+          <SourceBadge />
           <select className="theme-select" value={theme} onChange={(e) => setTheme(e.target.value as Theme)} aria-label="Theme">
             <option value="dark">Dark</option>
             <option value="light">Light</option>
@@ -101,15 +86,15 @@ export function App() {
           </select>
         </div>
       </header>
-      {tab === "pipeline" && s.hello?.source === "simulated" && (
+      {s.hello?.source === "simulated" && (
         <div className="sim-banner">
           Simulated spans: {s.hello.reason}. Latency and cost come from config/base/dag_ui.yaml and models.yaml, so they are
           not results. Run a query above, or pick Live, to see the real pipeline.
         </div>
       )}
       <main className="view">
-        <ReactFlowProvider key={tab}>
-          {tab === "pipeline" ? <PipelineView /> : <TrainingView onOpenPipeline={openPipeline} />}
+        <ReactFlowProvider>
+          <PipelineView />
         </ReactFlowProvider>
       </main>
     </div>

@@ -43,7 +43,6 @@ the request pipeline as a graph, with a query bar at the bottom.
    (about a cent per query, 10 per minute, 100 per day).
 3. **V1 or V2**: V1 is our trained router with an LLM verifier; V2 lets Jev route and
    verify ([versions](#versions)).
-4. **Training tab**: the router's training runs and their metrics.
 
 ### Locally
 

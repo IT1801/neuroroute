@@ -28,7 +28,7 @@ fall back to `.gitignore` and leave the router and replay data out of the upload
 | Code, config, docs, UI source | tracked repo files | small |
 | Replay set: the 40 pilot prompts' recorded V1 and V2 runs (D-047) | tracked: `deploy/replay/pilot40.jsonl.gz`, from `bench/reporting/export_replay_set.py` | ~130 kB |
 | Trained router + ONNX encoder | `artifacts/heads/neutral/<router run>/` | ~171 MB |
-| Training run reports (Training tab) | `runs/*/report.json` → `deploy/runs/` | ~2 MB |
+| Training run reports (Training view, hidden since D-051; also the measured router latency) | `runs/*/report.json` → `deploy/runs/` | ~2 MB |
 
 The image also installs `tesseract-ocr` and `ffmpeg` (system packages) and
 `faster-whisper` (the `media` extra). It bakes in the Whisper `base` model.
@@ -103,8 +103,7 @@ Smoke test:
 2. Click a math example: its recorded run plays back, with the steps, the benchmark score
    and the path highlighted. Switch to V2 and run it again.
 3. Switch to Simulated and back.
-4. Open the Training tab.
-5. Pick Live and confirm the passcode prompt (a live query costs about a cent).
+4. Pick Live and confirm the passcode prompt (a live query costs about a cent).
 
 The local image on an Apple Silicon Mac is arm64; Cloud Run needs amd64. That is why step 4
 builds on Google's side (Cloud Build) rather than pushing the local image.
