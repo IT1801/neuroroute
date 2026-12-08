@@ -1251,6 +1251,33 @@ before/after screenshots; deliver as a PR).
   stream only after a query is sent; a replay answer takes ~3 ms, so its spans are often
   missed (Requests stays 0). Same in the React 18 build. Selecting **Live** first avoids it.
 
+## D-045 — The DAG UI follows the orchestrator, and never presents stand-in runs as Jev
+
+**Status:** accepted 2026-12-08 (user decisions: remove the speculative path; draw the
+model's own tool calls as separate edges; fix both graphs; price stand-in runs at $0 with
+stand-in labels; simulate tool-call rounds). `simulator.reactive_tool_share: 0.30` is an
+**assumption pending user approval**.
+
+- **Pipeline graph** now matches `pipeline/orchestrator.py`: Signals → Reflex cache →
+  Estimator (every request is probed at T0; a miss continues), so `signals → estimator` is
+  replaced by `cache → estimator`. The speculative `signals → small` path is removed: the
+  pipeline has none (the simulator's `speculative_share` and the legend entry go too).
+  `small → confidence` / `medium → confidence` are removed: the planner always adds the
+  verify node and Confidence is the verifier's PASS / FAIL alone. New dotted "tool call"
+  edges `medium → tools` / `large → tools` show the executor's reactive tool rounds (T2 ≤ 1,
+  T3 ≤ 2; T1 has none), separate from planner prefetch.
+- **Labels** updated to the code: Signals are trace-only; Estimator subtitle is
+  "V1 · ours" (D-035 numbering, was "V2"); Verifier "other family (V1) · Jev (V2)";
+  Response "verified or flagged" and Abstain "no answer at all" (D-032).
+- **Training graph:** adds the `knn` step (D-022, ships with the router); `Estimator V2` →
+  `Estimator V1 (ours)` (config key `onnx_router->estimator_v1`); the Jev nodes are
+  relabelled **Jev stand-ins (local)** since those runs used laya and startlux (D-030,
+  D-033).
+- **Stand-in runs cost $0.** `api/ui_data.py` priced jev_eval runs as input tokens × Jev's
+  price and labelled their latencies "Jev p50 / p95"; nothing was billed and the
+  latencies were the stand-ins'. They now count $0 with "stand-in" labels, so Training's
+  API spend is only billed money; `training.jev_price_in_per_mtok` is removed.
+
 ---
 
 # Open questions

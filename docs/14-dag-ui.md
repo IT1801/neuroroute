@@ -12,24 +12,32 @@ also serves the built UI ([15](15-deployment.md)).
 
 ## Tab 1: Request pipeline
 
-Nodes follow [01](01-system-architecture.md): Input → Ingest → Signals → Estimator →
-Planner → Small / Tools → Medium / Large / Vision medium / Vision large → Verifier →
+Nodes follow the order in `pipeline/orchestrator.py` (D-045): Input → Ingest → Signals →
+Reflex cache → Estimator → Planner → Small / Tools → Medium / Large → Verifier →
 Confidence → Escalation → Response / Abstain.
 
-**Media path.** Input → Ingest → Modality. Modality is the detection step: type
-sniffing/ffprobe, link downloads (`media_fetch`) and image re-encoding (`image_prep`). Real
-spans tag it with `meta.node="modality"`.
+**Every request is probed at T0.** A cache or template hit goes straight to Response; a
+miss continues to the Estimator, so the Estimator always comes after the Reflex cache.
+**Signals** are recorded in the trace only; they do not affect routing.
 
-Modality then fans out in parallel to OCR (image → text), Keyframes (video → frames) and
-ASR (speech → text), and each of those feeds Signals. Signals waits for all of them, and
-the slowest is its critical-path predecessor. Media that needs no extraction takes the
-vision route, Modality → Signals.
+**Media path.** Ingest → Media → Signals. Media is one node (D-027) for the detection step
+(type sniffing / ffprobe, `media_fetch`, `image_prep`) and the parallel extraction
+branches: OCR (image → text), keyframes (video → frames) and ASR (speech → text). Real
+spans keep their own `meta.node` (`modality`, `ocr`, `keyframes`, `asr`); the UI draws
+them all on Media.
 
-**Vision models.** Vision requests go from the Planner (or Tools) to Vision medium (T1–T2)
-or Vision large (T3) instead of the text tiers. There is no small vision model.
+**Vision models.** Vision answers come from the same models as the text tiers, so their
+spans (`vision_medium`, `vision_large`) are drawn on Medium (T1–T2) and Large (T3). There
+is no small vision model.
 
-**Verifier.** It runs at every tier: Small, Medium, Large and both vision models all feed
-it. The verifier model always comes from a different family than the draft (D-008):
+**Tools.** At T2 and T3 the planner can prefetch tools in parallel before the model turn
+(Planner → Tools → model), and the model can call tools itself, up to 1 round at T2 and
+2 at T3 (`tiers.yaml` `max_rounds`): model → Tools (dotted "tool call" edge) → model.
+T1 gets no tools.
+
+**Verifier.** Every draft is verified, at every tier, and Confidence is the verifier's
+PASS / FAIL alone. In V1 the verifier model always comes from a different family than the
+draft (D-008); in V2 it is Jev (D-036):
 
 | Draft | Verifier |
 |---|---|
@@ -37,21 +45,25 @@ it. The verifier model always comes from a different family than the draft (D-00
 | GPT (T2/T3) | llama-3.3-70b |
 | Image/video answers | Llama 4 Maverick |
 
-Its spans carry `meta.verifier_model`, and the waterfall shows it. Small → Confidence
-and Medium → Confidence stay in the graph for real spans from plans with no verifier.
+Its spans carry `meta.verifier_model`, and the waterfall shows it.
+
+**Response / Abstain.** A FAIL at T3 still returns the answer, flagged unverified (D-032);
+Abstain means there is no answer at all (D-010).
 
 There are three extra paths:
 
 | Edge | Drawn as | Why |
 |---|---|---|
-| Signals → Reflex cache → Response | bottom lane | T0 skips the estimator (03) |
-| Signals → Small model | dashed | Speculative call in parallel with the estimator (01, mitigation 2) |
+| Reflex cache → Response | bottom lane | A T0 hit skips the estimator (03) |
+| Medium / Large → Tools | dotted, lower lanes | The model's own tool calls; the results return on Tools → model |
 | Escalation → Planner | dashed amber, top lane | The only cycle. A bounded re-plan one tier up (04) |
+
+There is no speculative small-model call: the pipeline does not have one (D-045).
 
 Each request is a glowing particle coloured by its tier. It moves along each edge for a
 time scaled from that span's real duration on a log scale, so a 2 ms hop and a 2.5 s model
-call are both visible. The real number is always on the edge label. Discarded speculative
-work fades out in grey but still counts toward cost (docs/05).
+call are both visible. The real number is always on the edge label. Work a span marks as
+`meta.discarded` fades out in grey but still counts toward cost (docs/05).
 
 **Edge label:** p50 latency · average cost per traversal, then traversal count and weight.
 Latency and cost go to the critical-path edge only. For Tools → Medium, that is the last
@@ -72,14 +84,17 @@ tool to finish.
 
 ## Tab 2: Training
 
-Nodes follow `training/*.py`: SPROUT → prepare_sprout → clean → embed / features →
-tune_lgbm, tune_seeds → train_tier, train_lgbm → artifacts, onnx_router → Estimator V1,
-plus jev_eval (with the Jev API) and live_check.
+Nodes follow `training/*.py`: SPROUT → prepare_sprout → clean → embed / features / knn
+(nearest-neighbour outcome features, D-022) → tune_lgbm, tune_seeds → train_tier,
+train_lgbm → artifacts, onnx_router → Estimator V1 (ours), plus jev_eval and live_check.
+jev_eval's input node is **Jev stand-ins (local)**: those runs used laya and startlux, not
+Jev, which was never accessed (D-030, D-033), so the graph never labels them as Jev.
 
 All numbers are real. The server reads `runs/*/report.json` and `artifacts/manifest.json`
 and pushes a new snapshot whenever they change, so a finished run animates in with a
-toast. Edge labels show the latest run's wall time and API cost. Jev is priced at
-`jev_price_in_per_mtok`. **Replay history** steps through all runs in time order: each run
+toast. Edge labels show the latest run's wall time and API cost: what was billed, so
+jev_eval (local stand-ins, D-030) counts as $0 and its latencies are labelled
+"stand-in". **Replay history** steps through all runs in time order: each run
 animates along its path and the node metrics count up to that run's values.
 
 ## Data sources
@@ -177,7 +192,6 @@ Weight sets line thickness and opacity, and decides which labels stay visible (t
 | `live.spans_path`, `live.source`, `live.fresh_seconds`, `live.poll_ms` | live tail settings ; CLI/demo requests write here, benchmark runs write to their own `runs/bench-*/spans.jsonl` |
 | `query.api_url`, `query.default_mode`, `query.history_max` | query box: API the dev server proxies `/v1` to, default Replay/Live mode, history length (D-027) |
 | `training.runs_dir`, `training.manifest_path`, `training.poll_ms` | training scan |
-| `training.jev_price_in_per_mtok` | prices jev_eval input tokens |
 | `training.criticality` | criticality per training edge |
 | `weights.w_traffic`, `w_cost`, `w_risk` | weight formula coefficients |
 | `weights.criticality` | criticality per pipeline edge |

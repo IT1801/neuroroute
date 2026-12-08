@@ -213,13 +213,14 @@ export class Simulator {
     const signalsAt = end(first);
     const signals = add("signals", "signals", "signals", signalsFrom, signalsAt, this.lognormal(st.signals));
 
-    // T0: a cache/template hit answers without the estimator. Only for low risk.
-    // Media requests never hit the text cache.
-    if (firstTier === "T0" && riskIdx <= 1 && !media) {
-      const cache = add("cache", "cache", "cache", ["signals"], end(signals), this.lognormal(st.cache), {
-        tier: "T0",
-        cache_hit: true,
-      });
+    // T0: every request is probed (orchestrator `reflex` span). A hit answers without the
+    // estimator; only for low risk, and media requests never hit the text cache.
+    const hit = firstTier === "T0" && riskIdx <= 1 && !media;
+    const cache = add("cache", "reflex", "cache", ["signals"], end(signals), this.lognormal(st.cache), {
+      tier: "T0",
+      cache_hit: hit,
+    });
+    if (hit) {
       this.schedule(id, t0, text, risk, modality, scenarioId, spans, {
         request_id: id,
         tier_path: ["T0"],
@@ -235,26 +236,10 @@ export class Simulator {
     // Risk is checked before difficulty (D-003).
     const tier0: Tier = riskIdx >= 3 ? "T3" : firstTier;
 
-    // 3 Estimator, with an optional speculative small-model call in parallel.
-    // There is no small vision model, so vision requests never speculate.
-    const speculate = !sc && !vision && tier0 !== "T3" && this.rng() < this.sim.speculative_share;
+    // 3 Estimator, after the cache miss.
     const tinFirst = this.sampleTokensIn() + (vision ? this.sim.media.vision_extra_tokens_in : 0);
-    let spec: Span | null = null;
-    if (speculate) {
-      const out = this.sim.tokens_out.T1;
-      spec = add(
-        "model",
-        "small",
-        "small",
-        ["signals"],
-        end(signals),
-        this.modelLatency("small", out),
-        { tier: "T1", tokens_in: tinFirst, tokens_out: out, usd: this.modelUsd("small", tinFirst, out) },
-        { speculative: true },
-      );
-    }
     const est = this.sim.estimator;
-    const estimator = add("estimator", est.name, "estimator", ["signals"], end(signals), this.lognormal(est), {
+    const estimator = add("estimator", est.name, "estimator", ["cache"], end(cache), this.lognormal(est), {
       usd: est.usd,
     });
 
@@ -262,8 +247,6 @@ export class Simulator {
     let planner = add("planner", "planner", "planner", ["estimator"], end(estimator), this.lognormal(st.planner), {
       tier: tier0,
     });
-    const specUsed = spec !== null && tier0 === "T1";
-    if (spec && !specUsed) spec.meta.discarded = true;
 
     // 5-7 Execute, check, escalate.
     let tier: Tier = tier0;
@@ -283,38 +266,55 @@ export class Simulator {
       let cursor = end(planner);
       let last: Span;
 
-      if (tier === "T1" && specUsed && attempt === 0) {
-        last = spec!;
-        cursor = Math.max(cursor, end(spec!));
-      } else {
-        // Tool prefetch runs in parallel before the model turn (docs/01).
-        const toolSpans: Span[] = [];
-        const useTools = sc?.tools ? sc.tools.length > 0 && tier !== "T1" : this.rng() < (this.sim.tool_use[tier] ?? 0);
-        if (tier !== "T1" && useTools) {
-          const names = sc?.tools ?? this.pickTools();
-          for (const name of names) {
-            const d = this.sim.tools[name];
-            if (!d) continue;
-            toolSpans.push(
-              add("tool", name, "tools", ["planner"], cursor, this.lognormal(d), { tier, attempt, usd: d.usd ?? 0 }, {
-                tool: name,
-              }),
-            );
-          }
+      // Tool prefetch runs in parallel before the model turn (docs/01).
+      const toolSpans: Span[] = [];
+      const useTools = sc?.tools ? sc.tools.length > 0 && tier !== "T1" : this.rng() < (this.sim.tool_use[tier] ?? 0);
+      if (tier !== "T1" && useTools) {
+        const names = sc?.tools ?? this.pickTools();
+        for (const name of names) {
+          const d = this.sim.tools[name];
+          if (!d) continue;
+          toolSpans.push(
+            add("tool", name, "tools", ["planner"], cursor, this.lognormal(d), { tier, attempt, usd: d.usd ?? 0 }, {
+              tool: name,
+            }),
+          );
         }
-        const toolsEnd = toolSpans.length ? Math.max(...toolSpans.map(end)) : cursor;
-        const tin = (attempt === 0 ? tinFirst : tinFirst + (prevDraft?.tokensOut ?? 0)) + toolSpans.length * 120;
-        const tout = Math.round(this.sim.tokens_out[tier] * (0.6 + this.rng() * 0.8));
-        last = add(
-          "model",
-          role,
-          node,
-          [toolSpans.length ? "tools" : "planner"],
-          toolsEnd,
-          this.modelLatency(role, tout),
-          { tier, attempt, tokens_in: tin, tokens_out: tout, usd: this.modelUsd(role, tin, tout) },
-        );
-        prevDraft = { role, tokensOut: tout };
+      }
+      const toolsEnd = toolSpans.length ? Math.max(...toolSpans.map(end)) : cursor;
+      const tin = (attempt === 0 ? tinFirst : tinFirst + (prevDraft?.tokensOut ?? 0)) + toolSpans.length * 120;
+      const tout = Math.round(this.sim.tokens_out[tier] * (0.6 + this.rng() * 0.8));
+      last = add(
+        "model",
+        role,
+        node,
+        [toolSpans.length ? "tools" : "planner"],
+        toolsEnd,
+        this.modelLatency(role, tout),
+        { tier, attempt, tokens_in: tin, tokens_out: tout, usd: this.modelUsd(role, tin, tout) },
+      );
+      prevDraft = { role, tokensOut: tout };
+      cursor = end(last);
+
+      // The model's own tool call (executor `_reactive`): one round at T2 / T3, then the
+      // model answers again with the result. Scenarios stay deterministic (no extra round).
+      if (!sc && tier !== "T1" && this.rng() < this.sim.reactive_tool_share) {
+        const name = this.pickTools()[0];
+        const d = this.sim.tools[name];
+        const call = add("tool", name, "tools", [node], cursor, this.lognormal(d), { tier, attempt, usd: d.usd ?? 0 }, {
+          tool: name,
+          phase: "reactive",
+        });
+        const tin2 = tin + tout + 120;
+        const tout2 = Math.round(this.sim.tokens_out[tier] * (0.6 + this.rng() * 0.8));
+        last = add("model", role, node, ["tools"], end(call), this.modelLatency(role, tout2), {
+          tier,
+          attempt,
+          tokens_in: tin2,
+          tokens_out: tout2,
+          usd: this.modelUsd(role, tin2, tout2),
+        });
+        prevDraft = { role, tokensOut: tout2 };
         cursor = end(last);
       }
 
@@ -401,7 +401,7 @@ export class Simulator {
       tier_path: tierPath,
       final_status: finalStatus,
       total_ms: finalEnd,
-      // Discarded speculative work is still paid for and still counted.
+      // Every paid call counts, including attempts that were escalated past.
       total_usd: spans.reduce((s, x) => s + x.usd, 0),
       risk,
     });

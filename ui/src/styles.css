@@ -634,6 +634,9 @@ code,
 .edge-spec .edge-weight {
   stroke-dasharray: 5 6;
 }
+.edge-call .edge-weight {
+  stroke-dasharray: 2 5;
+}
 .edge-back .edge-weight {
   stroke: var(--status-warning);
   stroke-dasharray: 9 6;
@@ -723,10 +726,10 @@ code,
   border-radius: 3px;
   display: inline-block;
 }
-.legend .lg-dash {
+.legend .lg-dot {
   width: 16px;
   height: 0;
-  border-top: 2px dashed var(--edge-color);
+  border-top: 2px dotted var(--edge-color);
   border-radius: 0;
 }
 .lg-note {

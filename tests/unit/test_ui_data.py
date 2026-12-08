@@ -82,7 +82,6 @@ def test_training_scan_reads_reports(tmp_path: Path) -> None:
         "training": {
             "runs_dir": "runs",
             "manifest_path": "artifacts/manifest.json",
-            "jev_price_in_per_mtok": 0.042,
         },
         "weights": {"w_traffic": 0.6, "w_cost": 0.25, "w_risk": 0.15},
     }
@@ -91,6 +90,25 @@ def test_training_scan_reads_reports(tmp_path: Path) -> None:
     assert r["script"] == "train_lgbm" and r["total_seconds"] == 12.0
     assert {m["label"]: m["value"] for m in r["metrics"]} == {"AUC small": 0.8, "router p95": 26.0}
     assert snap["manifest_heads"] == 0  # missing manifest is not an error
+
+
+def test_stand_in_eval_runs_are_free_and_never_labelled_jev(tmp_path: Path) -> None:
+    """D-030 / D-033: jev_eval runs used local stand-ins, so nothing was billed and the
+    UI must not present their latencies as Jev's."""
+    run = tmp_path / "runs" / "laya-eval-20261129T183055Z"
+    run.mkdir(parents=True)
+    stats = {"input_tokens": 400_000, "calls": 900, "latency_p50_ms": 190.0}
+    report = {"jev_call_stats": {"laya": {**stats, "latency_p95_ms": 930.0}}}
+    (run / "report.json").write_text(json.dumps(report))
+    cfg = {
+        "training": {"runs_dir": "runs", "manifest_path": "artifacts/manifest.json"},
+        "weights": {"w_traffic": 0.6, "w_cost": 0.25, "w_risk": 0.15},
+    }
+    (r,) = scan_training(cfg, _paths(tmp_path))["runs"]
+    assert r["script"] == "jev_eval" and r["usd"] == 0.0
+    labels = {m["label"]: m["value"] for m in r["metrics"]}
+    assert labels == {"calls": 900, "stand-in p50 max": 190.0, "stand-in p95 max": 930.0}
+    assert not any("jev" in label.lower() for label in labels)
 
 
 def test_live_needs_passcode_and_is_rate_limited(

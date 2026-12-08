@@ -65,7 +65,6 @@ export function Waterfall() {
               <span className="wf-name" title={sp.name}>
                 {spanLabel(sp)}
                 {sp.meta?.discarded && <em> discarded</em>}
-                {sp.meta?.speculative && !sp.meta?.discarded && <em> speculative</em>}
               </span>
               <div className="wf-track">
                 <motion.div

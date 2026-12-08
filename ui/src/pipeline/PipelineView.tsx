@@ -159,7 +159,7 @@ function Legend() {
         </span>
       ))}
       <span>
-        <i className="lg-dash" /> speculative
+        <i className="lg-dot" /> tool call
       </span>
       <span>
         <i style={{ background: "var(--status-warning)" }} /> escalate

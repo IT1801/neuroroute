@@ -5,7 +5,8 @@ import { EdgeLabelRenderer, getBezierPath, type Edge, type EdgeProps } from "@xy
 import { useClock } from "./clock";
 import type { Particle, ParticleStore } from "./particles";
 
-export type EdgeVariant = "main" | "spec" | "back" | "exit";
+/** spec = dashed (training: tuning feeds settings); call = a model's own tool call, dotted. */
+export type EdgeVariant = "main" | "spec" | "call" | "back" | "exit";
 
 export type AnimEdgeData = {
   variant: EdgeVariant;

@@ -30,13 +30,11 @@ training:
   runs_dir: runs
   manifest_path: artifacts/manifest.json
   poll_ms: 3000
-  # Jev bills input tokens only (docs/04). Used to price jev_eval runs.
-  jev_price_in_per_mtok: 0.042
   # Same weight formula as the pipeline, over runs instead of requests:
   # traffic = share of runs that used the edge, cost = share of wall-clock seconds.
   criticality:
     "train_lgbm->onnx_router": 0.8
-    "onnx_router->estimator_v2": 1.0
+    "onnx_router->estimator_v1": 1.0
     "train_lgbm->artifacts": 0.6
 
 # ---------------------------------------------------------------------------
@@ -100,14 +98,11 @@ simulator:
   vision_node: {T1: vision_medium, T2: vision_medium, T3: vision_large}
   # The verifier runs at every tier; which model verifies is `verifier_for` (below).
   verifier_tiers: [T1, T2, T3]
-  # Requests the signal gate marks "probably easy" fire the small model in parallel
-  # with the estimator (docs/01 mitigation 2). Discarded work still emits spans.
-  speculative_share: 0.35
 
   # Estimator variant shown in the graph.
   estimator:
-    name: v2-onnx-lgbm
-    label: "V2 · bge-small ONNX + LightGBM"
+    name: v1-onnx-lgbm
+    label: "V1 · ours: bge-small + LightGBM"
     # Latest train_lgbm report's latency.router_total (CPU, single request).
     measured_from: train_lgbm
     p50_ms: 19.4
@@ -135,6 +130,10 @@ simulator:
     http_get:   {p50_ms: 150, p95_ms: 420, usd: 0.0, weight: 0.10}
   tool_use: {T2: 0.80, T3: 0.70}
   max_tools: 2
+  # Share of T2 / T3 model turns that call a tool themselves (executor `_reactive`): one
+  # round, drawn as model -> Tools (dotted) -> model. ASSUMPTION proposed 2026-12-08,
+  # pending user approval (D-045).
+  reactive_tool_share: 0.30
 
   # Model latency = time to first token + output tokens / throughput. SIMULATED
   # distributions; their p50 TTFT and throughput equal the ESTIMATED replay speeds in
