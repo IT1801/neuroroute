@@ -70,7 +70,8 @@ making the router perfect.
 |---|---|---|---|
 | **V0** | Rules + nearest hand-written examples | — | Kept for risk and tool detection |
 | **V1** | Our router: frozen encoder + LightGBM heads trained on SPROUT outcomes (~30 ms) | LLM from a different family | **Default**, in the demo and the benchmark |
-| **V2** | Jev (TypeSafe): six routing questions in one call | Jev: correct, complete, safe | Optional per request, live only (D-036) |
+| **V2** | Jev (TypeSafe): six routing questions in one call | Jev: correct, complete, safe | Optional per request: live, or replay of its recorded pilot runs (D-036, D-047) |
+| **V3** · future work | Our own Jev-like judgment model, trained from scratch | The same model | Planned, not started: needs large-scale data and GPUs (D-048) |
 
 Only routing and checking change between versions; the rest of the pipeline is shared,
 which works because every seam is a Protocol. (Numbering changed in D-035: V1 was once
