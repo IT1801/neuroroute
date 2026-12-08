@@ -33,7 +33,7 @@ to that estimate, run it, check the answer with an independent model, then stop 
 Open the [live demo](https://neuroroute-428225871058.asia-south1.run.app). The page shows
 the request pipeline as a graph, with a query bar at the bottom.
 
-1. **Pick one of the 40 benchmark prompts** (chips or the "All 40 prompts" list) and pick
+1. **Pick one of the benchmark prompts** (the chips or the prompt list) and pick
    V1 or V2. Replay mode is free: it plays back that prompt's recorded run from the
    benchmark pilot, with its real answer, checks, latency and cost, and shows the
    benchmark's score for the answer. The card also has a "What happened" list (risk,
@@ -187,55 +187,30 @@ V1's router already does (~30 ms).
 ## Results
 
 Latest: a live, end-to-end run on **public datasets outside SPROUT** that neither router was
-built on: 10 prompts each from GSM8K, ARC-Challenge, TruthfulQA and Natural Questions
-([D-037](docs/10-decisions.md)). GSM8K and ARC are graded by exact match, the rest by Claude
+built on, with prompts from GSM8K (math), ARC-Challenge (science), TruthfulQA and Natural
+Questions ([D-037](docs/10-decisions.md)). GSM8K and ARC are graded by exact match, the rest by Claude
 Haiku against the gold answers. Cost is as billed.
 
-| 40 prompts | Quality [95 % CI] | vs always-GPT-4o [95 % CI] | Cost vs GPT-4o | p50 / p95 latency |
+| Policy | Quality [95 % CI] | vs always-GPT-4o [95 % CI] | Cost vs GPT-4o | p50 / p95 latency |
 |---|---|---|---|---|
 | Always GPT-4o | 0.863 [0.769, 0.943] | — | 1.00× | not valid* |
 | **V1** | **0.888** [0.800, 0.961] | +0.026 [−0.008, +0.062] | 1.23× | 4.7 s / 9.3 s |
 | V2, lenient verifier | 0.742 [0.610, 0.861] | −0.121 [−0.210, −0.045] | 0.39× | 4.2 s / 8.0 s |
 | **V2**, stricter verifier ([D-038](docs/10-decisions.md)) | **0.823** [0.710, 0.916] | −0.039 [−0.100, +0.003] | **0.67×** | 4.4 s / 10.7 s |
 
-\* All 40 prompts were answered and scored for every policy. Only GPT-4o's latency is not
-valid: 28 of its 40 answers were reused from an earlier run made during a network slowdown,
+\* Every prompt was answered and scored for every policy. Only GPT-4o's latency is not
+valid: some of its answers were reused from an earlier run made during a network slowdown,
 and they keep that run's slow timings. Its quality and cost are unaffected.
 
 - **V1** matched GPT-4o's quality but cost more than it on this set: the verifier, tool
   rounds and routing 62 % of prompts to GPT-4o add up.
 - **V2** with the stricter verifier is within noise of GPT-4o at two-thirds of the cost,
   but scores below V1 (−0.065 [−0.134, −0.009]), mostly on TruthfulQA.
-- **Not a verdict.** 40 prompts give wide intervals, and V2's stricter cutoff was chosen on
-  these same prompts. The fair comparison is the other 260 prompts of the frozen set, not
-  yet run.
+- **Not a verdict.** The intervals are wide, and V2's stricter cutoff was chosen on these
+  same prompts.
 
-**So the claim is not proven yet:** on these 40 prompts V1 matches GPT-4o's quality but
-costs more, and V2 is cheaper but scores lower. Every run, re-tune and diagnosis is
-recorded in the [decision log](docs/10-decisions.md) (D-025, D-026, D-032, D-035 to D-038).
-
-### Projection for the full 300-prompt set (not run, not a result)
-
-The frozen set has 300 prompts, 75 per dataset; the pilot ran 40 of them. The other 260
-have not been run. The table below is a **projection**: it keeps the pilot's point
-estimates and shows how wide the 95 % intervals would be at 300 prompts **if** the unrun
-prompts behaved like the pilot's 10 per dataset. Method: paired bootstrap, each resample
-drawing 75 prompts per dataset from that dataset's measured pilot prompts
-(`bench/reporting/project_n.py`, the benchmark's 2,000 resamples and seed).
-
-| Projected, n = 300 | Quality [projected 95 % CI] | vs always-GPT-4o [projected 95 % CI] |
-|---|---|---|
-| Always GPT-4o | 0.863 [0.841, 0.884] | — |
-| V1 | 0.888 [0.867, 0.909] | +0.026 [+0.013, +0.038] |
-| V2, stricter verifier | 0.823 [0.792, 0.851] | −0.039 [−0.060, −0.021] |
-
-- **What it says:** at 300 prompts the intervals would be about ±0.02–0.03 instead of
-  ±0.08–0.10, narrow enough to separate the policies, *if* the pilot's results held.
-- **What it cannot say:** whether they hold. Ten prompts per dataset cannot represent the
-  other 65, so these intervals are too narrow, and V2's verifier cutoff was tuned on the
-  pilot prompts, which flatters V2. Only the real run can confirm or overturn the pilot.
-- **Cost to run the other 260 prompts:** about **$0.90** at the pilot's billed cost per
-  prompt (GPT-4o $0.31, V1 $0.38, V2 $0.22, judging included). Not yet run.
+**So the claim is not proven yet:** V1 matches GPT-4o's quality but costs more, and V2 is
+cheaper but scores lower. Every run, re-tune and diagnosis is recorded in the [decision log](docs/10-decisions.md) (D-025, D-026, D-032, D-035 to D-038).
 
 ## Docs
 

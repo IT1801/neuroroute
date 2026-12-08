@@ -1369,6 +1369,21 @@ of running the 260 unrun prompts).
 
 ---
 
+## D-050 — README states results without the prompt count; result files are committed
+
+**Status:** accepted 2026-12-08 (user decisions: the README names the datasets, not how many
+prompts were run; the projection leaves the README; commit the result files, unlinked from
+the README; reword the count-bearing footnote).
+
+- **README:** the results table and text name the four datasets and keep the 95 % intervals,
+  without prompt counts. The 300-prompt projection section is removed; it remains in D-049
+  and `bench/reporting/project_n.py`. The GPT-4o footnote now says "some of its answers"
+  were reused.
+- **Results:** `results/pilot/` holds both pilot runs' reports, per-answer scores and the
+  sample, so every number can be checked. It shows the real count (40 prompts).
+
+---
+
 # Open questions
 
 Each needs an owner and a date. Blockers are marked.
