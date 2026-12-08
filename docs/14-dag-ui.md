@@ -47,6 +47,13 @@ draft (D-008); in V2 it is Jev (D-036):
 
 Its spans carry `meta.verifier_model`, and the waterfall shows it.
 
+**V1 / V2 labels (D-046).** The Estimator and Verifier subtitles show the version the
+focused request actually ran (announced in its request record, repeated in its trace):
+V1 · Trained router with an LLM from another family checking, or V2 · Jev routing and
+checking. With no request in focus they follow the query bar's V1 / V2 choice; simulated
+requests model V1. The query bar names the versions "V1 · Trained router" and "V2 · Jev",
+and in V2 the "What happened" panel labels the routing step "Router (Jev)".
+
 **Response / Abstain.** A FAIL at T3 still returns the answer, flagged unverified (D-032);
 Abstain means there is no answer at all (D-010).
 
@@ -86,7 +93,7 @@ tool to finish.
 
 Nodes follow `training/*.py`: SPROUT → prepare_sprout → clean → embed / features / knn
 (nearest-neighbour outcome features, D-022) → tune_lgbm, tune_seeds → train_tier,
-train_lgbm → artifacts, onnx_router → Estimator V1 (ours), plus jev_eval and live_check.
+train_lgbm → artifacts, onnx_router → Estimator V1 · Trained router, plus jev_eval and live_check.
 jev_eval's input node is **Jev stand-ins (local)**: those runs used laya and startlux, not
 Jev, which was never accessed (D-030, D-033), so the graph never labels them as Jev.
 

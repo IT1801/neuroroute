@@ -9,7 +9,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from neuroroute.core.contracts.enums import SpanKind, Status
+from neuroroute.core.contracts.enums import RouterVersion, SpanKind, Status
 from neuroroute.core.contracts.trace import Trace
 
 Tone = Literal["ok", "info", "warn", "bad"]
@@ -82,6 +82,8 @@ def explain(trace: Trace) -> list[Step]:
     else:
         steps.append(Step(label="Cache", text="Not asked before, so it goes through the pipeline"))
 
+    # D-036: in V2 Jev makes the routing call, so the step names it (D-046).
+    router = "Router (Jev)" if trace.version is RouterVersion.V2 else "Router"
     v = trace.verdict
     if v is not None:
         if v.risk is None:
@@ -107,7 +109,7 @@ def explain(trace: Trace) -> list[Step]:
             o = v.tier_odds
             steps.append(
                 Step(
-                    label="Router",
+                    label=router,
                     text=(
                         f"{o.p_t1_good:.0%} sure the small model is good enough, "
                         f"{o.p_t2_good:.0%} sure the mid-size model is"
@@ -116,7 +118,7 @@ def explain(trace: Trace) -> list[Step]:
             )
         else:
             steps.append(
-                Step(label="Router", text="Router unavailable, so it routes up", tone="warn")
+                Step(label=router, text="Router unavailable, so it routes up", tone="warn")
             )
 
     tc = trace.tier_choice

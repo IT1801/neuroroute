@@ -3,6 +3,7 @@ import { Background, Controls, ReactFlow, type Node } from "@xyflow/react";
 import { AnimatedEdge, type AnimEdgeType } from "../shared/AnimatedEdge";
 import { AutoFit } from "../shared/AutoFit";
 import { fmtInt, fmtMs, fmtUsd } from "../shared/stats";
+import type { RouterVersion } from "../shared/types";
 import { pipeline, usePipeline } from "./liveStore";
 import { PipelineNode, type PipelineNodeType } from "./PipelineNode";
 import { EDGES, NODES, nodeForSpan } from "./topology";
@@ -49,7 +50,14 @@ export function PipelineView() {
     if (focus.trace) set.add(focus.trace.final_status === "ok" ? "response" : "abstain");
     return set;
   }, [focus, focus?.spans.length, focus?.trace]);
-  const shownNodes = path ? nodes.map((n) => ({ ...n, data: { ...n.data, onPath: path.has(n.id) } })) : nodes;
+  // D-046: label Estimator / Verifier with the version the focused request ran; with no
+  // request in focus, follow the query bar's V1 / V2 choice. Simulated requests model V1.
+  const version: RouterVersion =
+    (focus && s.versionOf(focus)) ?? (s.hello?.source === "simulated" ? "v1" : s.queryVersion);
+  const shownNodes = useMemo(
+    () => nodes.map((n) => ({ ...n, data: { ...n.data, version, onPath: path ? path.has(n.id) : undefined } })),
+    [nodes, path, version],
+  );
 
   const edges: AnimEdgeType[] = EDGES.map((e) => {
     const agg = s.edges.get(e.id);

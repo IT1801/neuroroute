@@ -21,6 +21,7 @@ from neuroroute.core.contracts import (
     ToolName,
     Usage,
 )
+from neuroroute.core.contracts.enums import RouterVersion
 from neuroroute.core.errors import ProviderError, ReplayMiss
 from neuroroute.pipeline.planner.planner import QueryPrefetchPlanner
 from neuroroute.providers.models.fake import FakeModelClient
@@ -116,6 +117,7 @@ async def test_t1_pass(tmp_path: Path) -> None:
     assert ver.calls == ["small"]
     # telemetry: request record first, trace last, spans in between with graph ids
     assert sink.records[0].type == "request" and sink.records[-1].type == "trace"
+    assert sink.records[0].version is RouterVersion.V1  # announced at the start (D-046)
     spans = sink.records[1:-1]
     assert {s.meta["node"] for s in spans} <= GRAPH_NODES
     nodes = [s.meta["node"] for s in spans]

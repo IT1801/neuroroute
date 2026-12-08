@@ -3,10 +3,12 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { useClock } from "../shared/clock";
 import { fmtMs, fmtUsd } from "../shared/stats";
 import { pipeline } from "./liveStore";
+import type { RouterVersion } from "../shared/types";
 import type { PNodeDef } from "./topology";
 
-/** onPath: true = on the focused request's path, false = dimmed, undefined = no focus (D-027). */
-export type PipelineNodeType = Node<{ def: PNodeDef; onPath?: boolean }, "pnode">;
+/** onPath: true = on the focused request's path, false = dimmed, undefined = no focus (D-027).
+ *  version: the version the shown request ran (else the query bar's choice), D-046. */
+export type PipelineNodeType = Node<{ def: PNodeDef; onPath?: boolean; version?: RouterVersion }, "pnode">;
 
 const FLASH_WINDOW = 900;
 
@@ -43,11 +45,13 @@ function PipelineNodeImpl({ data, selected }: NodeProps<PipelineNodeType>) {
   const agg = pipeline.nodes.get(def.id);
   const model = def.role ? pipeline.hello?.models[def.role] : undefined;
   const sub =
-    def.id === "estimator"
-      ? pipeline.hello?.estimator_label
-      : model
-        ? model.model.split("/").pop()
-        : def.blurb;
+    data.version === "v2" && def.v2
+      ? def.v2
+      : def.id === "estimator"
+        ? pipeline.hello?.estimator_label
+        : model
+          ? model.model.split("/").pop()
+          : def.blurb;
   const tierCls = def.tier ? ` tier-${def.tier}` : "";
 
   return (

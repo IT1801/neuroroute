@@ -102,7 +102,7 @@ simulator:
   # Estimator variant shown in the graph.
   estimator:
     name: v1-onnx-lgbm
-    label: "V1 · ours: bge-small + LightGBM"
+    label: "V1 · Trained router"
     # Latest train_lgbm report's latency.router_total (CPU, single request).
     measured_from: train_lgbm
     p50_ms: 19.4

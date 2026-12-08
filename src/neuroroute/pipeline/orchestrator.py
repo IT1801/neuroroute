@@ -116,6 +116,7 @@ class Orchestrator:
                 modality=sorted(m.value for m in request.modality),
                 started_at=ctx.started_wall,
                 mode=ctx.mode,
+                version=self.s.info.version,
             )
         )
         try:

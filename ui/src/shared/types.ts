@@ -50,6 +50,12 @@ export interface Span {
   meta: SpanMeta;
 }
 
+/** v1 = trained router + LLM verifier; v2 = Jev routes and checks (D-036). */
+export type RouterVersion = "v1" | "v2";
+
+/** Version names shown in the UI (D-046). */
+export const VERSION_NAME: Record<RouterVersion, string> = { v1: "V1 · Trained router", v2: "V2 · Jev" };
+
 export interface RequestStart {
   request_id: string;
   text: string;
@@ -57,6 +63,8 @@ export interface RequestStart {
   modality: string[];
   started_at: number;
   scenario?: string;
+  /** Real pipeline only (D-046); simulated requests have none (they model V1). */
+  version?: RouterVersion;
 }
 
 export type FinalStatus =
@@ -75,6 +83,7 @@ export interface TraceEnd {
   total_usd: number;
   risk?: Risk;
   degraded?: boolean;
+  version?: RouterVersion;
 }
 
 export interface ModelInfo {

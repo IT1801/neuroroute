@@ -1278,6 +1278,23 @@ stand-in labels; simulate tool-call rounds). `simulator.reactive_tool_share: 0.3
   latencies were the stand-ins'. They now count $0 with "stand-in" labels, so Training's
   API spend is only billed money; `training.jev_price_in_per_mtok` is removed.
 
+## D-046 — UI names V1 "Trained router"; graph labels follow the request's version
+
+**Status:** accepted 2026-12-08 (user decisions: name V1 "Trained router" instead of
+"(ours)"; the graph's labels follow the focused request's version, else the query bar's
+choice; label the routing step "Router (Jev)" in V2; fix the Training tab's wording).
+
+- **Names:** the query bar reads "V1 · Trained router" / "V2 · Jev"; the answer header
+  "V1 · Trained router + LLM check" (live), "V1 · Trained router" (replay, where the check
+  is a stored score, not an LLM) or "V2 · Jev routes and checks".
+- **Graph:** the Estimator / Verifier subtitles were fixed to V1 even for V2 requests. They
+  now show the version the focused request ran, else the query bar's choice; simulated
+  requests model V1. For in-flight requests, `RequestStart` now carries `version` (default
+  v1, so older span files still read).
+- **What happened:** in V2 the routing step is labelled "Router (Jev)".
+- **Training tab:** "ours AUC" → "V1 router AUC"; the jev_eval blurb compares stand-ins with
+  the V1 router; the stub-run note no longer implies other runs called Jev.
+
 ---
 
 # Open questions

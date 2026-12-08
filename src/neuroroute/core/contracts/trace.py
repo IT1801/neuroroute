@@ -68,6 +68,9 @@ class RequestStart(BaseModel):
     modality: list[str]
     started_at: float
     mode: RunMode
+    # D-036 / D-046: which router + checker handles the request, so the UI can label a
+    # request while it is still running (the trace repeats it at the end).
+    version: RouterVersion = RouterVersion.V1
 
 
 class Response(BaseModel):
