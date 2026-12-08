@@ -1,0 +1,113 @@
+{
+  "run_id": "bench-public-pilot-v2strict-20261207T131940Z",
+  "mode": "live",
+  "created_at": "2026-12-07T13:19:40.340787+00:00",
+  "git_sha": "08eeb7fb52b51ea9e28ab8e46782566d897b6947",
+  "sample": {
+    "n": 40,
+    "method": "stratified_source",
+    "seed": 20261205,
+    "min_per_source": 10,
+    "per_source": {
+      "gsm8k": 10,
+      "arc_challenge": 10,
+      "truthfulqa": 10,
+      "nq_open": 10
+    },
+    "split": "eval",
+    "near_dups_excluded": true,
+    "items_file": "bench/datasets/public/public_eval_300.jsonl"
+  },
+  "tier_models": {
+    "T1": "meta-llama/llama-3.1-8b-instruct",
+    "T2": "openai/gpt-4o-mini",
+    "T3": "openai/gpt-4o"
+  },
+  "judge": "anthropic/claude-haiku-5.5",
+  "pass_threshold": 0.8,
+  "replay_tokens_cap": null,
+  "policies": {
+    "neuroroute_v2": {
+      "policy": "neuroroute_v2",
+      "n": 40,
+      "n_scored": 40,
+      "n_unscored": 0,
+      "mean_score": {
+        "value": 0.8234999999999999,
+        "lo": 0.709725,
+        "hi": 0.9155125000000001
+      },
+      "pass_rate": {
+        "value": 0.75,
+        "lo": 0.6,
+        "hi": 0.875
+      },
+      "mean_score_abstain_judged": {
+        "value": 0.8234999999999999,
+        "lo": 0.709725,
+        "hi": 0.9155125000000001
+      },
+      "pass_rate_abstain_judged": {
+        "value": 0.75,
+        "lo": 0.6,
+        "hi": 0.875
+      },
+      "cost_per_1k_usd": {
+        "value": 0.76225085,
+        "lo": 0.4023495450000002,
+        "hi": 1.18536743625
+      },
+      "latency_p50_ms": {
+        "value": 4405.812749996781,
+        "lo": 3843.141520999372,
+        "hi": 5231.386812508106
+      },
+      "latency_p95_ms": {
+        "value": 10727.660250291972,
+        "lo": 7680.794038957357,
+        "hi": 11612.41666699946
+      },
+      "latency_estimated": false,
+      "tier_mix": {
+        "T1": 0.025,
+        "T2": 0.675,
+        "T3": 0.3
+      },
+      "escalation_rate": 0.125,
+      "abstain_rate": 0.0,
+      "per_source": {
+        "arc_challenge": {
+          "n": 10,
+          "mean_score": 1.0,
+          "pass_rate": 1.0
+        },
+        "gsm8k": {
+          "n": 10,
+          "mean_score": 0.9,
+          "pass_rate": 0.9
+        },
+        "nq_open": {
+          "n": 10,
+          "mean_score": 0.8949999999999999,
+          "pass_rate": 0.9
+        },
+        "truthfulqa": {
+          "n": 10,
+          "mean_score": 0.499,
+          "pass_rate": 0.2
+        }
+      },
+      "n_tokens_capped": 0,
+      "n_text_mismatch": 0,
+      "delta_score_vs_ref": null,
+      "cost_ratio_vs_ref": null
+    }
+  },
+  "skipped": {},
+  "notes": [],
+  "spend": {
+    "answers_usd": 0.0,
+    "judge_usd": 0.0028,
+    "pipeline_usd": 0.0305
+  }
+}
