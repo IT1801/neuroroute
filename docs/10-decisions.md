@@ -1384,6 +1384,19 @@ the README; reword the count-bearing footnote).
 
 ---
 
+## D-051 — The website no longer shows the Training tab
+
+**Status:** accepted 2026-12-08 (user decisions: the tab is of no use to visitors; hide it
+rather than delete the code).
+
+- The header's Request pipeline / Training tab bar is removed; the app always shows the
+  pipeline view.
+- Kept, unused by the UI: `ui/src/training/`, the `/api/stream/training` endpoint, its
+  tests and the run reports in the image (the measured router latency still reads them).
+- README "Try it" and the deployment smoke-test steps no longer mention the tab.
+
+---
+
 # Open questions
 
 Each needs an owner and a date. Blockers are marked.
