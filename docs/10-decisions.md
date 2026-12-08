@@ -1297,6 +1297,39 @@ choice; label the routing step "Router (Jev)" in V2; fix the Training tab's word
 
 ---
 
+## D-047 — Replay plays back the 40 recorded pilot prompts, V1 and V2
+
+**Status:** accepted 2026-12-08 (user decisions: replay uses the 40 prompts the evals ran
+on, not SPROUT; play back the recording rather than re-run the pipeline; real recorded
+timing; show the benchmark grade; a picker with all 40; commit the recordings; keep SPROUT
+replay for the CLI and benchmark only; greetings run the real T0 path; no GPT-4o baseline
+in replay).
+
+- **What replay is now:** the API's replay mode answers one of the 40 pilot prompts by
+  playing back that prompt's recorded benchmark run: V1 from
+  `bench-public-pilot-20261207T130607Z` (scores from `scores_regraded.jsonl`) and V2 from
+  the strict run `bench-public-pilot-v2strict-20261207T131940Z` (D-038). Fresh ids and
+  timestamps; each span is written when it finished in the recording
+  (`api.yaml replay_set.time_scale`). Latency, cost, escalations and verifier verdicts are
+  real, because they are the recorded ones. The V2 recordings called the real Jev
+  (`jev-latest` through OpenRouter), so V2 now works in replay with no new Jev calls.
+- **Grade:** the answer card shows the benchmark's score for the recorded answer against
+  the dataset's reference answer, so a wrong answer that the verifier passed is visible.
+- **Everything else:** greetings get the T0 template from a T0-only runtime
+  (`build_runtime(..., t0_only_miss=...)`), which loads no router, no Jev key and no SPROUT
+  and has the answer cache off. Any other text is a `replay_miss` 422 that asks for Live.
+- **Data:** `deploy/replay/pilot40.jsonl.gz` (80 recordings, ~130 kB), written by
+  `bench/reporting/export_replay_set.py`, is committed. The image's `base` stage copies it.
+  The SPROUT demo extract left the image and the build-inputs bucket sync, and its
+  exporter `training/data/export_replay_subset.py` was deleted. A test checks
+  the set still reproduces the pilot quality (V1 0.888, V2 strict 0.823).
+- **Unchanged:** `neuroroute ask --mode replay` and the benchmark's replay mode still answer
+  from SPROUT with the stand-in verifier.
+- **Matching** ignores whitespace, because the single-line query box drops the prompts'
+  line breaks.
+
+---
+
 # Open questions
 
 Each needs an owner and a date. Blockers are marked.

@@ -6,13 +6,13 @@
 #
 # Needs in the build context (not in git; see docs/15-deployment.md):
 #   artifacts/heads/neutral/<router run>/   trained router + ONNX encoder (~171 MB)
-#   deploy/replay/sprout_demo.parquet       replay extract (training/data/export_replay_subset.py)
 #   deploy/runs/<run>/report.json           training run reports for the Training tab
+# The replay set (deploy/replay/pilot40.jsonl.gz, D-047) is in git, so `base` has it.
 #
 # Stages (D-042): `base` = code, dependencies, config and UI, no private data. Pull requests
 # build and scan it from a plain checkout:
 #   docker build -f deploy/docker/Dockerfile --target base .
-# The default (last) stage adds the router and replay data; only the deploy builds it.
+# The default (last) stage adds the router and run reports; only the deploy builds it.
 # Images are pinned by digest; Dependabot (.github/dependabot.yml) proposes updates.
 
 # ---- uv binary --------------------------------------------------------------------------
@@ -64,6 +64,7 @@ RUN python -c "from faster_whisper import WhisperModel; WhisperModel('base', dev
     && chmod -R a+rX /opt/hf
 
 COPY config/ config/
+COPY deploy/replay/pilot40.jsonl.gz deploy/replay/pilot40.jsonl.gz
 COPY docs/ docs/
 COPY --from=ui /app/ui/dist ui/dist
 
@@ -80,9 +81,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
 CMD ["uvicorn", "neuroroute.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "7860", \
      "--timeout-graceful-shutdown", "8"]
 
-# ---- production: base + router and replay data (staged by scripts/stage_space.sh) ------
+# ---- production: base + router and run reports (staged by scripts/stage_space.sh) -------
 FROM base
 COPY artifacts/ artifacts/
-COPY deploy/replay/sprout_demo.parquet training/cache/sprout/sprout_demo.parquet
-COPY deploy/replay/examples.json deploy/replay/examples.json
 COPY deploy/runs/ runs/

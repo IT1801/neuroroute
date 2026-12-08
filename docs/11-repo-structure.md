@@ -169,7 +169,7 @@ neuroRoute/
 │   ├── settings.py                  typed training config, REPO_ROOT
 │   ├── configs/                     training YAML + the frozen judge prompt
 │   ├── data/                        prepare_sprout, clean, exact_match,
-│   │                                build_route_dataset, export_replay_subset
+│   │                                build_route_dataset
 │   ├── features/                    embed (encoder cache), features (hand), knn
 │   ├── models/                      train_lgbm (the router), train_tier, train_route_models,
 │   │                                router (loads a trained run)
@@ -185,7 +185,8 @@ neuroRoute/
 │   ├── runners/                     run (entry point: python -m bench.runners.run), pipeline
 │   │                                (seam to src/), live (OpenRouter client), judge,
 │   │                                eval_detectors
-│   ├── reporting/                   metrics, report (tables), charts, spotcheck
+│   ├── reporting/                   metrics, report (tables), charts, spotcheck,
+│   │                                export_replay_set (the demo replay set, D-047)
 │   ├── baselines/                   always, direct, random_router
 │   ├── scoring/                     exact.py (GSM8K numbers, ARC letters)
 │   └── datasets/                    build_public.py, public/ (frozen D-037 set), subsets/

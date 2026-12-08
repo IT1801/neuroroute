@@ -1654,6 +1654,11 @@ code,
   gap: 6px;
   align-items: center;
   font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  box-shadow: var(--shadow);
 }
 .qb-ex-label {
   color: var(--ink-3);
@@ -1666,7 +1671,7 @@ code,
   color: inherit;
   font: inherit;
   cursor: pointer;
-  max-width: 320px;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1674,6 +1679,31 @@ code,
 .qb-chip:hover {
   border-color: var(--accent);
   color: var(--accent);
+}
+.qb-picker {
+  max-width: 170px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-1);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+/* D-047: benchmark grade under a replayed answer */
+.qb-grade {
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border-left: 4px solid var(--status-good);
+  background: color-mix(in srgb, var(--status-good) 10%, transparent);
+  font-size: 13px;
+  line-height: 1.4;
+}
+.qb-grade.fail {
+  border-left-color: var(--status-critical);
+  background: color-mix(in srgb, var(--status-critical) 10%, transparent);
 }
 
 /* D-034: low-confidence alert above an answer that failed verification */

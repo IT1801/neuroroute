@@ -9,7 +9,9 @@ runs/
 
 # Staged Docker/Space build (scripts/stage_space.sh)
 deploy/space/
-deploy/replay/
+# Old SPROUT replay extract; the committed replay set is pilot40.jsonl.gz (D-047).
+deploy/replay/*
+!deploy/replay/pilot40.jsonl.gz
 
 # Local Python environment (CONTRIBUTING.md)
 .venv/

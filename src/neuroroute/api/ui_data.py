@@ -80,11 +80,7 @@ def load_ui_config(paths: ResolvedPaths) -> dict[str, Any]:
         if measured:
             sim["estimator"]["p50_ms"], sim["estimator"]["p95_ms"] = measured[1], measured[2]
     q = ui["query"]
-    examples = [q["greeting"]] if q.get("greeting") else []
-    ex_file = paths.repo(q["examples_path"]) if q.get("examples_path") else None
-    if ex_file is not None and ex_file.exists():
-        examples += [e["prompt"] for e in json.loads(ex_file.read_text())]
-    ui["examples"] = examples
+    ui["examples"] = [q["greeting"]] if q.get("greeting") else []
     ui["models"] = models
     ui["estimator_measured_from"] = measured[0] if measured else None
     return ui

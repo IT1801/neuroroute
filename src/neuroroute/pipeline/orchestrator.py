@@ -29,7 +29,7 @@ from neuroroute.core.contracts.signals import GateResult, Signals
 from neuroroute.core.contracts.trace import RequestStart, Response, Trace
 from neuroroute.core.contracts.verdict import ComplexityVerdict
 from neuroroute.core.encoder import QueryEmbedder
-from neuroroute.core.errors import NeuroRouteError, NotWired
+from neuroroute.core.errors import NeuroRouteError, NotWired, ReplayMiss
 from neuroroute.core.log import get_logger, log_event
 from neuroroute.pipeline._estimate import estimate
 from neuroroute.pipeline._records import RunInfo, finish
@@ -96,6 +96,9 @@ class Services:
     info: RunInfo
     embedder: QueryEmbedder | None = None  # embeds the query once (Q-A2-11); None = no embed
     signals: SignalsExtractor | None = None  # None = a bare `signals` span, Trace.signals None
+    # D-047: set in the demo's replay runtime, which only answers at T0 (greetings). A T0
+    # miss then raises ReplayMiss with this message instead of reaching any model.
+    t0_only_miss: str | None = None
 
 
 class Orchestrator:
@@ -181,6 +184,8 @@ class Orchestrator:
                 choice=None,
                 signals=signals,
             )
+        if self.s.t0_only_miss is not None:
+            raise ReplayMiss(self.s.t0_only_miss)
 
         verdict = await estimate(
             request.text,

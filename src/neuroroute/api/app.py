@@ -6,7 +6,12 @@ decision. The DAG UI's query box calls it (user decision 2026-12-06, D-027); spa
 runs/live/spans.jsonl the UI tails.
 
 Version (D-036, per request): v1 = our router + LLM verifier (default); v2 = Jev routes and
-verifies, live mode only, 503 when the Jev key is not configured.
+verifies; in live mode 503 when the Jev key is not configured.
+
+Replay (D-047) never calls a model: one of the 40 recorded pilot prompts is played back
+from its benchmark recording (api/playback.py; V1 and V2 each recorded), a greeting gets
+its T0 template from a T0-only runtime, and anything else is a 422 replay_miss.
+GET /v1/replay/prompts lists the recorded prompts for the UI's picker.
 
 One runtime per (mode, version) is built on first use and kept loaded (router, encoder, detectors),
 so only the first query in each mode pays the boot cost. Runtimes hold no per-request
@@ -54,6 +59,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from neuroroute.api.explain import Step, explain
+from neuroroute.api.playback import Grade, ReplayPrompt, ReplaySet, ReplaySetConfig, play
 from neuroroute.api.ui_data import ui_router
 from neuroroute.core.clock import Clock, SystemClock
 from neuroroute.core.contracts.enums import RouterVersion, RunMode
@@ -92,9 +98,10 @@ _ERROR_MAP: list[tuple[type[NeuroRouteError], int, str]] = [
 ]
 _STATUS_CODES = {400: "bad_request", 403: "forbidden", 404: "not_found", 429: "rate_limited"}
 _REPLAY_HINT = (
-    ". Replay only answers prompts from the SPROUT dataset, greetings and cached questions. "
-    "Switch to live for anything else."
+    ". Replay plays back the 40 recorded benchmark prompts (pick one from the list) and "
+    "answers greetings. Switch to Live for anything else."
 )
+_REPLAY_MISS = "not in the replay set"
 
 
 class AskIn(BaseModel):
@@ -109,6 +116,8 @@ class AskOut(BaseModel):
     risk: str | None
     steps: list[Step]
     spans_path: str
+    # D-047: the benchmark's grade of a replayed recording; None otherwise.
+    grade: Grade | None = None
 
 
 class WarmTarget(BaseModel):
@@ -125,6 +134,7 @@ class ApiConfig(BaseModel):
     access_log_prefixes: list[str]
     warm_on_start: list[WarmTarget]
     drain_timeout_s: float = Field(ge=0)
+    replay_set: ReplaySetConfig
 
 
 class _Runtimes:
@@ -136,7 +146,9 @@ class _Runtimes:
         async with self._lock:
             key = (mode, version)
             if key not in self._rt:
-                self._rt[key] = await build_runtime(mode, version=version)
+                # D-047: replay answers only T0; recordings are played back by the API.
+                miss = _REPLAY_MISS if mode is RunMode.REPLAY else None
+                self._rt[key] = await build_runtime(mode, version=version, t0_only_miss=miss)
             return self._rt[key]
 
     async def aclose(self) -> None:
@@ -248,6 +260,7 @@ def create_app(clock: Clock | None = None, *, warm: bool = True) -> FastAPI:
     acfg = ApiConfig.model_validate(yaml.safe_load(paths.config(API_CONFIG).read_text()))
     passcode = os.environ.get(acfg.live_passcode_env) or None
     limiter = _RateLimit(acfg.live_rate_limit, clk)
+    replay_set = ReplaySet.load(paths.repo(acfg.replay_set.path))
     life = _Lifecycle()
 
     async def warm_up() -> None:
@@ -324,20 +337,24 @@ def create_app(clock: Clock | None = None, *, warm: bool = True) -> FastAPI:
     ) -> AskOut:
         if life.phase == "draining":
             raise HTTPException(status_code=503, detail="Server is restarting; try again.")
-        if body.version is RouterVersion.V2 and body.mode is not RunMode.LIVE:
-            raise HTTPException(
-                status_code=400, detail="V2 (Jev) runs in live mode only. Switch to live."
-            )
         if body.mode is RunMode.LIVE:
             if passcode and not hmac.compare_digest(x_live_passcode or "", passcode):
                 raise HTTPException(status_code=403, detail="Live mode needs the passcode.")
             if why := limiter.take():
                 raise HTTPException(status_code=429, detail=f"{why}; try again later.")
         life.enter()
+        grade: Grade | None = None
         try:
             rt = await runtimes.get(body.mode, body.version)
-            req = rt.new_request(body.text.strip(), request_id=_request_id(request))
-            resp, trace = await rt.run_with_trace(req)
+            rec = replay_set.find(body.version, body.text) if body.mode is RunMode.REPLAY else None
+            if rec is not None:
+                grade = rec.grade
+                resp, trace = await play(
+                    rec, _request_id(request), rt.sink, clk, acfg.replay_set.time_scale
+                )
+            else:
+                req = rt.new_request(body.text.strip(), request_id=_request_id(request))
+                resp, trace = await rt.run_with_trace(req)
         finally:
             life.leave()
         spans = rt.settings.paths.output(rt.cfg.runtime.telemetry.spans_path)
@@ -347,7 +364,12 @@ def create_app(clock: Clock | None = None, *, warm: bool = True) -> FastAPI:
             risk=trace.risk,
             steps=explain(trace),
             spans_path=str(spans),
+            grade=grade,
         )
+
+    @app.get("/v1/replay/prompts")
+    async def replay_prompts() -> list[ReplayPrompt]:
+        return replay_set.prompts()
 
     app.include_router(ui_router(paths, live_requires_passcode=passcode is not None, clock=clk))
 

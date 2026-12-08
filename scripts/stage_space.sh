@@ -4,9 +4,10 @@
 #   or: gcloud run deploy neuroroute --source deploy/space ...   (Google Cloud Run, see docs/15)
 #
 # The staged folder = tracked repo files + the large local files git does not hold:
-#   the trained router artifact, the replay extract, and the training run reports.
+#   the trained router artifact and the training run reports. The replay set
+#   (deploy/replay/pilot40.jsonl.gz, D-047) is tracked, so step 1 copies it.
 #
-#   scripts/stage_space.sh                     build those from local files (router, SPROUT, runs/)
+#   scripts/stage_space.sh                     build those from local files (router, runs/)
 #   scripts/stage_space.sh --from-inputs DIR   copy them from DIR instead, laid out as in the
 #                                             build-inputs bucket (CI; scripts/upload_build_inputs.sh)
 set -euo pipefail
@@ -19,7 +20,6 @@ if [ "${1:-}" = "--from-inputs" ]; then
   INPUTS="${2:?usage: stage_space.sh --from-inputs DIR}"
   INPUTS="$(cd "$INPUTS" && pwd)"
 fi
-PY="${PYTHON:-python}"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -36,15 +36,11 @@ mkdir -p "$OUT/artifacts/heads/neutral"
 rsync -a "${INPUTS:-.}/artifacts/heads/neutral/$ROUTER_RUN" "$OUT/artifacts/heads/neutral/"
 
 if [ -n "$INPUTS" ]; then
-  # 3-4 from the downloaded build inputs.
+  # 3 from the downloaded build inputs.
   mkdir -p "$OUT/deploy"
-  rsync -a "$INPUTS/deploy/replay" "$INPUTS/deploy/runs" "$OUT/deploy/"
+  rsync -a "$INPUTS/deploy/runs" "$OUT/deploy/"
 else
-  # 3. Replay extract + example prompts.
-  SAMPLE="${SAMPLE:-$(ls -d runs/bench-sprout300-*/sample.jsonl | tail -1)}"
-  "$PY" training/data/export_replay_subset.py --sample "$SAMPLE" --out "$OUT/deploy/replay"
-
-  # 4. Training run reports (Training tab and the measured estimator latency).
+  # 3. Training run reports (Training tab and the measured estimator latency).
   for d in runs/*/; do
     name=$(basename "$d")
     case "$name" in bench-*|live|cache) continue ;; esac
@@ -54,13 +50,12 @@ else
   done
 fi
 
-for f in "artifacts/heads/neutral/$ROUTER_RUN" deploy/replay/sprout_demo.parquet \
-         deploy/replay/examples.json deploy/runs; do
+for f in "artifacts/heads/neutral/$ROUTER_RUN" deploy/replay/pilot40.jsonl.gz deploy/runs; do
   [ -e "$OUT/$f" ] || { echo "missing in staged folder: $f" >&2; exit 1; }
 done
 
-# 5. Upload filter for `gcloud run deploy --source`. Without this file gcloud falls back to
-#    .gitignore, which ignores the router, the replay extract and runs/ -- exactly the files
+# 4. Upload filter for `gcloud run deploy --source`. Without this file gcloud falls back to
+#    .gitignore, which ignores the router and runs/ -- exactly the files
 #    staged above. The Docker build itself still applies .dockerignore.
 cat > "$OUT/.gcloudignore" <<'IGNORE'
 .gcloudignore
