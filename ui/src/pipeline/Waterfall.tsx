@@ -1,5 +1,5 @@
 // Gantt view of one request's spans. Bars grow in start order, like a replay.
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { fmtMs, fmtUsd } from "../shared/stats";
 import type { Span } from "../shared/types";
 import { TIER_COLOR, usePipeline } from "./liveStore";

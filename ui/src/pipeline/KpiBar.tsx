@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { motion } from "motion/react";
 import { AnimatedNumber } from "../shared/AnimatedNumber";
 import { fmtMs, fmtPct, fmtUsd } from "../shared/stats";
 import type { Tier } from "../shared/types";
