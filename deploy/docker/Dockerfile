@@ -16,7 +16,7 @@
 # Images are pinned by digest; Dependabot (.github/dependabot.yml) proposes updates.
 
 # ---- uv binary --------------------------------------------------------------------------
-FROM ghcr.io/astral-sh/uv:0.13.13@sha256:b22461f453ec935bce4a4c3f81f6a0b108868936a28d19ba268187a561bb27af AS uv
+FROM ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f AS uv
 
 # ---- UI build ---------------------------------------------------------------------------
 FROM node:20-slim@sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0 AS ui
@@ -28,7 +28,7 @@ COPY config/base/dag_ui.yaml /app/config/base/dag_ui.yaml
 RUN npm run build
 
 # ---- base: everything except private data ----------------------------------------------
-FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS base
 # Security patches (D-042): upgrade the OS packages the pinned image shipped with (openssl,
 # libzstd, ... get Debian security fixes), and remove the image's own pip, whose bundled
 # packages (urllib3, msgpack, setuptools) carried known CVEs. The app never uses it: it
